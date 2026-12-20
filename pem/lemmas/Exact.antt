@@ -15,7 +15,7 @@ from std.Path use ap, subst, ◌∙◌
 from std.Path use sym as flip
 from Rattle.jose_b64.specs.Rfc4648 use Bytes, PAD, decode_std, encode_std, one, quad, two
 from Rattle.jose_b64.specs.Rfc4648 use sym as chr
-from Rattle.jose_b64.specs.Lemmas.Exact use decode_std-encode_std
+from Rattle.jose_b64.specs.Lemmas.Exact use decode_std-bytes, decode_std-encode_std
 from Rattle.jose_pem.specs.Rfc7468 use
     AllBytes, BEGIN, DASH, END, LF, accept, all_full, body, body_step, cons_der, decode_chain, encode_cert,
     encode_chain, filled, full, lines, parse, parse_f, same, wrap
@@ -186,3 +186,43 @@ decode_chain-exact-plain t ds h =
     let m = filled-means ds in
     ( λ d. let fe = e.0 d in let p = m.0 fe.0 in (p.0, p.1, fe.1)
     , λ q. e.1 (m.1 (q.0, q.1), q.2) )
+
+-- ── What the decoder returns is byte strings (C-R2, finding 11) ─────────────────────────────
+
+cons_der-inv : (od : Option (List ℕ)) (ods : Option (List (List ℕ))) (ds : List (List ℕ))
+    → cons_der od ods ≡ Some ds
+    → (d : List ℕ) × (rest : List (List ℕ)) × (od ≡ Some d) × (ods ≡ Some rest) × (ds ≡ d ∷ rest)
+cons_der-inv None ods ds h = absurd (none-ne-some ds h)
+cons_der-inv (Some d) None ds h = absurd (none-ne-some ds h)
+cons_der-inv (Some d) (Some rest) ds h = (d, rest, refl, refl, flip (some-injective (d ∷ rest) ds h))
+
+all-bytes-cons : (d : List ℕ) (rest : List (List ℕ)) → Bytes d → AllBytes rest → AllBytes (d ∷ rest)
+unfolding AllBytes
+all-bytes-cons d rest hd hr = (hd, hr)
+
+all-bytes-nil : AllBytes []
+unfolding AllBytes
+all-bytes-nil = tt
+
+parse-bytes : (f : ℕ) (t : List ℕ) (ds : List (List ℕ)) → parse_f f t ≡ Some ds → AllBytes ds
+parse-bytes zero [] ds h = subst AllBytes (some-injective [] ds h) all-bytes-nil
+parse-bytes zero (c ∷ r) ds h = absurd (none-ne-some ds h)
+parse-bytes (suc f) [] ds h = subst AllBytes (some-injective [] ds h) all-bytes-nil
+parse-bytes (suc f) (c ∷ r) ds h =
+    let b = body (drop 28 (c ∷ r)) in
+    let k = cons_der-inv (decode_std b.0) (parse_f f (drop 26 b.1)) ds h in
+    subst AllBytes (flip k.4)
+      (all-bytes-cons k.0 k.1 (decode_std-bytes b.0 k.0 k.2) (parse-bytes f (drop 26 b.1) k.1 k.3))
+
+accept-cond-same : (t : List ℕ) (e ds : List (List ℕ)) (b : Bool) → cond b (Some e) None ≡ Some ds → e ≡ ds
+accept-cond-same t e ds true h = some-injective e ds h
+accept-cond-same t e ds false h = absurd (none-ne-some ds h)
+
+accept-same : (t : List ℕ) (o : Option (List (List ℕ))) (ds : List (List ℕ)) → accept t o ≡ Some ds → o ≡ Some ds
+accept-same t None ds h = absurd (none-ne-some ds h)
+accept-same t (Some e) ds h =
+    ap Some (accept-cond-same t e ds (filled e && same (encode_chain e) t) h)
+
+-- A successful decoding gives byte strings.
+pub decode_chain-bytes : (t : List ℕ) (ds : List (List ℕ)) → decode_chain t ≡ Some ds → AllBytes ds
+decode_chain-bytes t ds h = parse-bytes (length t) t ds (accept-same t (parse t) ds h)

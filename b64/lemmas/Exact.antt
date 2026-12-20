@@ -350,3 +350,117 @@ encode_std-alphabet (a ∷ (b ∷ (c ∷ rest))) h =
         (alpha-sym false true (b % 16 * 4 + c / 64) _ (omega (hb, hc))
           (alpha-sym false true (c % 64) (encode_std rest) (omega hc)
             (encode_std-alphabet rest (λ i v e. h (suc (suc (suc i))) v e)))))
+
+-- ── What a decoder returns is bytes ─────────────────────────────────────────────────────────
+
+-- (Astra's conformance review C-R2, finding 11: a successful decoding gives byte strings.)
+
+pub bytes-nil : Bytes []
+bytes-nil i b e = absurd (grind e)
+
+bytes-cons-at : (a : ℕ) (r : List ℕ) → a < 256 → Bytes r → (i b : ℕ) → get_elem? (a ∷ r) i ≡ Some b → b < 2 ^ 8
+bytes-cons-at a r ha hr zero b e = grind (ha, e)
+bytes-cons-at a r ha hr (suc i) b e = hr i b e
+
+pub bytes-cons : (a : ℕ) (r : List ℕ) → a < 256 → Bytes r → Bytes (a ∷ r)
+bytes-cons a r ha hr = bytes-cons-at a r ha hr
+
+pub bytes-head : (a : ℕ) (r : List ℕ) → Bytes (a ∷ r) → a < 256
+bytes-head a r h = h 0 a refl
+
+pub bytes-tail : (a : ℕ) (r : List ℕ) → Bytes (a ∷ r) → Bytes r
+bytes-tail a r h = λ i b e. h (suc i) b e
+
+pub bytes-append : (p q : List ℕ) → Bytes p → Bytes q → Bytes (p ++ q)
+bytes-append [] q hp hq = hq
+bytes-append (a ∷ r) q hp hq =
+    bytes-cons a (r ++ q) (bytes-head a r hp) (bytes-append r q (bytes-tail a r hp) hq)
+
+bytes2-at : (u : Bool) (c0 c1 : ℕ) (o0 o1 : Option ℕ) → val u c0 ≡ o0 → val u c1 ≡ o1 → (x : List ℕ)
+    → bytes2 o0 o1 ≡ Some x → Bytes x
+bytes2-at u c0 c1 None o1 e0 e1 x h = absurd (none-ne-some x h)
+bytes2-at u c0 c1 (Some v0) None e0 e1 x h = absurd (none-ne-some x h)
+bytes2-at u c0 c1 (Some v0) (Some v1) e0 e1 x h =
+    let k = cond-some (eqb (v1 % 16) 0) [ v0 * 4 + v1 / 16 ] x h in
+    let s0 = sym-val u c0 v0 e0 in
+    let s1 = sym-val u c1 v1 e1 in
+    subst Bytes k.1 (bytes-cons (v0 * 4 + v1 / 16) [] (omega (s0.0, s1.0)) bytes-nil)
+
+bytes3-at : (u : Bool) (c0 c1 c2 : ℕ) (o0 o1 o2 : Option ℕ)
+    → val u c0 ≡ o0 → val u c1 ≡ o1 → val u c2 ≡ o2 → (x : List ℕ) → bytes3 o0 o1 o2 ≡ Some x → Bytes x
+bytes3-at u c0 c1 c2 None o1 o2 e0 e1 e2 x h = absurd (none-ne-some x h)
+bytes3-at u c0 c1 c2 (Some v0) None o2 e0 e1 e2 x h = absurd (none-ne-some x h)
+bytes3-at u c0 c1 c2 (Some v0) (Some v1) None e0 e1 e2 x h = absurd (none-ne-some x h)
+bytes3-at u c0 c1 c2 (Some v0) (Some v1) (Some v2) e0 e1 e2 x h =
+    let k = cond-some (eqb (v2 % 4) 0) [ v0 * 4 + v1 / 16, v1 % 16 * 16 + v2 / 4 ] x h in
+    let s0 = sym-val u c0 v0 e0 in
+    let s1 = sym-val u c1 v1 e1 in
+    let s2 = sym-val u c2 v2 e2 in
+    subst Bytes k.1
+      (bytes-cons (v0 * 4 + v1 / 16) [ v1 % 16 * 16 + v2 / 4 ] (omega (s0.0, s1.0))
+        (bytes-cons (v1 % 16 * 16 + v2 / 4) [] (omega (s1.0, s2.0)) bytes-nil))
+
+bytes4-at : (u : Bool) (c0 c1 c2 c3 : ℕ) (o0 o1 o2 o3 : Option ℕ)
+    → val u c0 ≡ o0 → val u c1 ≡ o1 → val u c2 ≡ o2 → val u c3 ≡ o3 → (x : List ℕ)
+    → bytes4 o0 o1 o2 o3 ≡ Some x → Bytes x
+bytes4-at u c0 c1 c2 c3 None o1 o2 o3 e0 e1 e2 e3 x h = absurd (none-ne-some x h)
+bytes4-at u c0 c1 c2 c3 (Some v0) None o2 o3 e0 e1 e2 e3 x h = absurd (none-ne-some x h)
+bytes4-at u c0 c1 c2 c3 (Some v0) (Some v1) None o3 e0 e1 e2 e3 x h = absurd (none-ne-some x h)
+bytes4-at u c0 c1 c2 c3 (Some v0) (Some v1) (Some v2) None e0 e1 e2 e3 x h = absurd (none-ne-some x h)
+bytes4-at u c0 c1 c2 c3 (Some v0) (Some v1) (Some v2) (Some v3) e0 e1 e2 e3 x h =
+    let s0 = sym-val u c0 v0 e0 in
+    let s1 = sym-val u c1 v1 e1 in
+    let s2 = sym-val u c2 v2 e2 in
+    let s3 = sym-val u c3 v3 e3 in
+    subst Bytes (some-injective [ v0 * 4 + v1 / 16, v1 % 16 * 16 + v2 / 4, v2 % 4 * 64 + v3 ] x h)
+      (bytes-cons (v0 * 4 + v1 / 16) [ v1 % 16 * 16 + v2 / 4, v2 % 4 * 64 + v3 ] (omega (s0.0, s1.0))
+        (bytes-cons (v1 % 16 * 16 + v2 / 4) [ v2 % 4 * 64 + v3 ] (omega (s1.0, s2.0))
+          (bytes-cons (v2 % 4 * 64 + v3) [] (omega (s2.0, s3.0)) bytes-nil)))
+
+group2-bytes : (u : Bool) (c0 c1 : ℕ) (x : List ℕ) → group2 u c0 c1 ≡ Some x → Bytes x
+group2-bytes u c0 c1 x h = bytes2-at u c0 c1 (val u c0) (val u c1) refl refl x h
+
+group3-bytes : (u : Bool) (c0 c1 c2 : ℕ) (x : List ℕ) → group3 u c0 c1 c2 ≡ Some x → Bytes x
+group3-bytes u c0 c1 c2 x h = bytes3-at u c0 c1 c2 (val u c0) (val u c1) (val u c2) refl refl refl x h
+
+group4-bytes : (u : Bool) (c0 c1 c2 c3 : ℕ) (x : List ℕ) → group4 u c0 c1 c2 c3 ≡ Some x → Bytes x
+group4-bytes u c0 c1 c2 c3 x h =
+    bytes4-at u c0 c1 c2 c3 (val u c0) (val u c1) (val u c2) (val u c3) refl refl refl refl x h
+
+cat-bytes : (g r : Option (List ℕ)) (x : List ℕ) → cat g r ≡ Some x
+    → ((p : List ℕ) → g ≡ Some p → Bytes p) → ((q : List ℕ) → r ≡ Some q → Bytes q) → Bytes x
+cat-bytes g r x h bg br =
+    let k = cat-inv g r x h in
+    subst Bytes (flip k.4) (bytes-append k.0 k.1 (bg k.0 k.2) (br k.1 k.3))
+
+-- A successful unpadded decoding gives a byte string.
+pub decode_url-bytes : (s x : List ℕ) → decode_url s ≡ Some x → Bytes x
+decode_url-bytes [] x h = subst Bytes (some-injective [] x h) bytes-nil
+decode_url-bytes (c0 ∷ []) x h = absurd (none-ne-some x h)
+decode_url-bytes (c0 ∷ (c1 ∷ [])) x h = group2-bytes true c0 c1 x h
+decode_url-bytes (c0 ∷ (c1 ∷ (c2 ∷ []))) x h = group3-bytes true c0 c1 c2 x h
+decode_url-bytes (c0 ∷ (c1 ∷ (c2 ∷ (c3 ∷ rest)))) x h =
+    cat-bytes (group4 true c0 c1 c2 c3) (decode_url rest) x h
+      (group4-bytes true c0 c1 c2 c3) (decode_url-bytes rest)
+
+last-bytes : (c0 c1 c2 c3 : ℕ) (p3 p2 : Bool) (x : List ℕ)
+    → cond p3 (cond p2 (group2 false c0 c1) (group3 false c0 c1 c2)) (group4 false c0 c1 c2 c3) ≡ Some x
+    → Bytes x
+last-bytes c0 c1 c2 c3 true true x h = group2-bytes false c0 c1 x h
+last-bytes c0 c1 c2 c3 true false x h = group3-bytes false c0 c1 c2 x h
+last-bytes c0 c1 c2 c3 false p2 x h = group4-bytes false c0 c1 c2 c3 x h
+
+std-bytes : (c0 c1 c2 c3 : ℕ) (rest x : List ℕ) → more_std c0 c1 c2 c3 rest (decode_std rest) ≡ Some x
+    → ((y : List ℕ) → decode_std rest ≡ Some y → Bytes y) → Bytes x
+std-bytes c0 c1 c2 c3 [] x h ih = last-bytes c0 c1 c2 c3 (eqb c3 PAD) (eqb c2 PAD) x h
+std-bytes c0 c1 c2 c3 (d ∷ r) x h ih =
+    cat-bytes (group4 false c0 c1 c2 c3) (decode_std (d ∷ r)) x h (group4-bytes false c0 c1 c2 c3) ih
+
+-- A successful padded decoding gives a byte string.
+pub decode_std-bytes : (s x : List ℕ) → decode_std s ≡ Some x → Bytes x
+decode_std-bytes [] x h = subst Bytes (some-injective [] x h) bytes-nil
+decode_std-bytes (c0 ∷ []) x h = absurd (none-ne-some x h)
+decode_std-bytes (c0 ∷ (c1 ∷ [])) x h = absurd (none-ne-some x h)
+decode_std-bytes (c0 ∷ (c1 ∷ (c2 ∷ []))) x h = absurd (none-ne-some x h)
+decode_std-bytes (c0 ∷ (c1 ∷ (c2 ∷ (c3 ∷ rest)))) x h =
+    std-bytes c0 c1 c2 c3 rest x h (decode_std-bytes rest)
