@@ -212,7 +212,7 @@ of checks.
 
 **What ran.** Test scripts at cc7b29d. Driver: `tools/b build //cli:josecli` at 19:51 UTC on 20
 December 2026, on a working tree clean at 2ed13d7 (Bazel reported the binary up to date),
-`bazel-bin/cli/josecli` SHA-256 `abaf3354dfdf47d37b1a55389eb65e686043117899c0479b22740a1542c90fd4`.
+`bazel-bin/cli/josecli` SHA-256 `abaf3354dfdf47d37b1a55389eb65e686043117899c0479b22740a1542c90fd4`. That is the same driver as the lead's build at HEAD 6150077, which differs from 2ed13d7 only in `docs/REVIEWS.md`.
 Both seeds of `jws.py` ran on that same binary and those same scripts, seed 2 by
 `python3 -I tests/jws.py 2` (the seed argument is in the committed script since a68b44c). All
 pass:
