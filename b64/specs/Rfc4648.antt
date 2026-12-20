@@ -17,8 +17,8 @@
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, eqb, false, leb, ltb, true, ℕ, ◌%◌, ◌&&◌,
-    ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌∷◌
-from native.List use get_or
+    ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌
+from native.List use get_elem?
 
 -- ── The alphabets (Table 1 and Table 2) ─────────────────────────────────────────────────────
 
@@ -148,9 +148,10 @@ decode_std (c0 ∷ (c1 ∷ (c2 ∷ (c3 ∷ rest)))) = more_std c0 c1 c2 c3 rest 
 
 -- ── Byte strings ────────────────────────────────────────────────────────────────────────────
 
--- Every element of x is an octet (below 256).
+-- Every element of x is an octet. This is Rattle's `EachItem ℕ (λ item. item < 2 ^ 8) x`, the
+-- fact that a goal has of a `&[u8]` or a `Vec<u8>`, written out.
 abbrev pub Bytes : List ℕ → Type 0
-Bytes x = (i : ℕ) → get_or x i 0 < 256
+Bytes x = (i : ℕ) (b : ℕ) → get_elem? x i ≡ Some b → b < 2 ^ 8
 
 -- The length of the unpadded encoding: 4 characters per full group, then 2 or 3.
 abbrev pub url_length : ℕ → ℕ

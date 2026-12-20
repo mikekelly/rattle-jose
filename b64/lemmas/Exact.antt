@@ -1,0 +1,171 @@
+-- The exactness theorems of the base64 twin (docs/PLAN.md §3.1, P2): each decoder returns
+-- `Some x` exactly for the encoding of x, for byte strings x. So a decoder proved to compute
+-- the twin refuses every non-canonical text (a character outside the alphabet, padding in the
+-- wrong place or of the wrong length, a length of 1 more than a multiple of 4, non-zero unused
+-- bits) and nothing else. Also the lengths of the encodings.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from native.List use get_elem?, length-append
+from std.Option use none-ne-some, some-injective
+from std.Path use ap, subst, ◌∙◌
+from std.Path use sym as flip
+from Rattle.jose_b64.specs.Rfc4648 use
+    Bytes, PAD, bytes2, bytes3, bytes4, cat, decode_std, decode_url, encode_std, encode_url, group2,
+    group3, group4, last_std, more_std, one, quad, std_length, sym, two, url_length, val
+
+-- ── The alphabets ───────────────────────────────────────────────────────────────────────────
+
+pub val-sym : (u : Bool) (v : ℕ) → v < 64 → val u (sym u v) ≡ Some v
+val-sym true v h = grind
+val-sym false v h = grind
+
+pub sym-val : (u : Bool) (c v : ℕ) → val u c ≡ Some v → (v < 64) × (sym u v ≡ c)
+sym-val true c v h = grind
+sym-val false c v h = grind
+
+-- `=` is in neither alphabet: no 6-bit value's character is `=`.
+pub sym-not-pad : (u : Bool) (v : ℕ) → v < 64 → eqb (sym u v) PAD ≡ false
+sym-not-pad true v h = grind
+sym-not-pad false v h = grind
+
+pub eqb-true : (a b : ℕ) → eqb a b ≡ true → a ≡ b
+eqb-true a b h = grind
+
+-- ── Inverting the decoder's pieces ──────────────────────────────────────────────────────────
+
+pub cond-some : (b : Bool) (y x : List ℕ) → cond b (Some y) None ≡ Some x → (b ≡ true) × (y ≡ x)
+cond-some true y x h = (refl, some-injective y x h)
+cond-some false y x h = absurd (none-ne-some x h)
+
+pub cat-inv : (g r : Option (List ℕ)) (x : List ℕ) → cat g r ≡ Some x
+    → (p : List ℕ) × (q : List ℕ) × (g ≡ Some p) × (r ≡ Some q) × (x ≡ p ++ q)
+cat-inv None r x h = absurd (none-ne-some x h)
+cat-inv (Some p) None x h = absurd (none-ne-some x h)
+cat-inv (Some p) (Some q) x h = (p, q, refl, refl, flip (some-injective (p ++ q) x h))
+
+inv2-at : (u : Bool) (c0 c1 : ℕ) (o0 o1 : Option ℕ) → val u c0 ≡ o0 → val u c1 ≡ o1 → (x : List ℕ)
+    → bytes2 o0 o1 ≡ Some x → (a : ℕ) × (x ≡ [ a ]) × (one u a ≡ [ c0, c1 ])
+inv2-at u c0 c1 None o1 e0 e1 x h = absurd (none-ne-some x h)
+inv2-at u c0 c1 (Some v0) None e0 e1 x h = absurd (none-ne-some x h)
+inv2-at u c0 c1 (Some v0) (Some v1) e0 e1 x h =
+    let k = cond-some (eqb (v1 % 16) 0) [ v0 * 4 + v1 / 16 ] x h in
+    let s0 = sym-val u c0 v0 e0 in
+    let s1 = sym-val u c1 v1 e1 in
+    let m0 : (v0 * 4 + v1 / 16) / 4 ≡ v0 = grind (s1.0) in
+    let m1 : (v0 * 4 + v1 / 16) % 4 * 16 ≡ v1 = grind (s1.0, k.0) in
+    (v0 * 4 + v1 / 16, flip k.1, grind (m0, m1, s0.1, s1.1))
+
+-- A final group of two characters decodes to one byte, whose encoding it is.
+pub inv2 : (u : Bool) (c0 c1 : ℕ) (x : List ℕ) → group2 u c0 c1 ≡ Some x
+    → (a : ℕ) × (x ≡ [ a ]) × (one u a ≡ [ c0, c1 ])
+inv2 u c0 c1 x h = inv2-at u c0 c1 (val u c0) (val u c1) refl refl x h
+
+inv3-at : (u : Bool) (c0 c1 c2 : ℕ) (o0 o1 o2 : Option ℕ)
+    → val u c0 ≡ o0 → val u c1 ≡ o1 → val u c2 ≡ o2 → (x : List ℕ)
+    → bytes3 o0 o1 o2 ≡ Some x → (a : ℕ) × (b : ℕ) × (x ≡ [ a, b ]) × (two u a b ≡ [ c0, c1, c2 ])
+inv3-at u c0 c1 c2 None o1 o2 e0 e1 e2 x h = absurd (none-ne-some x h)
+inv3-at u c0 c1 c2 (Some v0) None o2 e0 e1 e2 x h = absurd (none-ne-some x h)
+inv3-at u c0 c1 c2 (Some v0) (Some v1) None e0 e1 e2 x h = absurd (none-ne-some x h)
+inv3-at u c0 c1 c2 (Some v0) (Some v1) (Some v2) e0 e1 e2 x h =
+    let k = cond-some (eqb (v2 % 4) 0) [ v0 * 4 + v1 / 16, v1 % 16 * 16 + v2 / 4 ] x h in
+    let s0 = sym-val u c0 v0 e0 in
+    let s1 = sym-val u c1 v1 e1 in
+    let s2 = sym-val u c2 v2 e2 in
+    let a = v0 * 4 + v1 / 16 in
+    let b = v1 % 16 * 16 + v2 / 4 in
+    let m0 : a / 4 ≡ v0 = grind (s1.0) in
+    let m1 : a % 4 * 16 + b / 16 ≡ v1 = grind (s1.0, s2.0) in
+    let m2 : b % 16 * 4 ≡ v2 = grind (s2.0, k.0) in
+    (a, b, flip k.1, grind (m0, m1, m2, s0.1, s1.1, s2.1))
+
+-- A final group of three characters decodes to two bytes, whose encoding it is.
+pub inv3 : (u : Bool) (c0 c1 c2 : ℕ) (x : List ℕ) → group3 u c0 c1 c2 ≡ Some x
+    → (a : ℕ) × (b : ℕ) × (x ≡ [ a, b ]) × (two u a b ≡ [ c0, c1, c2 ])
+inv3 u c0 c1 c2 x h = inv3-at u c0 c1 c2 (val u c0) (val u c1) (val u c2) refl refl refl x h
+
+inv4-at : (u : Bool) (c0 c1 c2 c3 : ℕ) (o0 o1 o2 o3 : Option ℕ)
+    → val u c0 ≡ o0 → val u c1 ≡ o1 → val u c2 ≡ o2 → val u c3 ≡ o3 → (x : List ℕ)
+    → bytes4 o0 o1 o2 o3 ≡ Some x
+    → (a : ℕ) × (b : ℕ) × (c : ℕ) × (x ≡ [ a, b, c ]) × (quad u a b c ≡ [ c0, c1, c2, c3 ])
+inv4-at u c0 c1 c2 c3 None o1 o2 o3 e0 e1 e2 e3 x h = absurd (none-ne-some x h)
+inv4-at u c0 c1 c2 c3 (Some v0) None o2 o3 e0 e1 e2 e3 x h = absurd (none-ne-some x h)
+inv4-at u c0 c1 c2 c3 (Some v0) (Some v1) None o3 e0 e1 e2 e3 x h = absurd (none-ne-some x h)
+inv4-at u c0 c1 c2 c3 (Some v0) (Some v1) (Some v2) None e0 e1 e2 e3 x h = absurd (none-ne-some x h)
+inv4-at u c0 c1 c2 c3 (Some v0) (Some v1) (Some v2) (Some v3) e0 e1 e2 e3 x h =
+    let s0 = sym-val u c0 v0 e0 in
+    let s1 = sym-val u c1 v1 e1 in
+    let s2 = sym-val u c2 v2 e2 in
+    let s3 = sym-val u c3 v3 e3 in
+    let a = v0 * 4 + v1 / 16 in
+    let b = v1 % 16 * 16 + v2 / 4 in
+    let c = v2 % 4 * 64 + v3 in
+    let m0 : a / 4 ≡ v0 = grind (s1.0) in
+    let m1 : a % 4 * 16 + b / 16 ≡ v1 = grind (s1.0, s2.0) in
+    let m2 : b % 16 * 4 + c / 64 ≡ v2 = grind (s2.0, s3.0) in
+    let m3 : c % 64 ≡ v3 = grind (s3.0) in
+    (a, b, c, flip (some-injective [ a, b, c ] x h), grind (m0, m1, m2, m3, s0.1, s1.1, s2.1, s3.1))
+
+-- A full group of four characters decodes to three bytes, whose encoding it is.
+pub inv4 : (u : Bool) (c0 c1 c2 c3 : ℕ) (x : List ℕ) → group4 u c0 c1 c2 c3 ≡ Some x
+    → (a : ℕ) × (b : ℕ) × (c : ℕ) × (x ≡ [ a, b, c ]) × (quad u a b c ≡ [ c0, c1, c2, c3 ])
+inv4 u c0 c1 c2 c3 x h = inv4-at u c0 c1 c2 c3 (val u c0) (val u c1) (val u c2) (val u c3) refl refl refl refl x h
+
+-- ── Decoding what was encoded ───────────────────────────────────────────────────────────────
+
+pub fwd2 : (u : Bool) (a : ℕ) → a < 256 → group2 u (sym u (a / 4)) (sym u (a % 4 * 16)) ≡ Some [ a ]
+fwd2 u a h = grind (val-sym u (a / 4) (omega h), val-sym u (a % 4 * 16) (omega h))
+
+pub fwd3 : (u : Bool) (a b : ℕ) → a < 256 → b < 256
+    → group3 u (sym u (a / 4)) (sym u (a % 4 * 16 + b / 16)) (sym u (b % 16 * 4)) ≡ Some [ a, b ]
+fwd3 u a b ha hb =
+    grind (val-sym u (a / 4) (omega ha), val-sym u (a % 4 * 16 + b / 16) (omega (ha, hb)),
+           val-sym u (b % 16 * 4) (omega hb))
+
+pub fwd4 : (u : Bool) (a b c : ℕ) → a < 256 → b < 256 → c < 256
+    → group4 u (sym u (a / 4)) (sym u (a % 4 * 16 + b / 16)) (sym u (b % 16 * 4 + c / 64)) (sym u (c % 64))
+      ≡ Some [ a, b, c ]
+fwd4 u a b c ha hb hc =
+    grind (val-sym u (a / 4) (omega ha), val-sym u (a % 4 * 16 + b / 16) (omega (ha, hb)),
+           val-sym u (b % 16 * 4 + c / 64) (omega (hb, hc)), val-sym u (c % 64) (omega hc))
+
+-- ── Exactness, url form ─────────────────────────────────────────────────────────────────────
+
+pub decode_url-encode_url : (x : List ℕ) → Bytes x → decode_url (encode_url x) ≡ Some x
+decode_url-encode_url [] h = refl
+decode_url-encode_url (a ∷ []) h = fwd2 true a (h 0 a refl)
+decode_url-encode_url (a ∷ (b ∷ [])) h = fwd3 true a b (h 0 a refl) (h 1 b refl)
+decode_url-encode_url (a ∷ (b ∷ (c ∷ rest))) h =
+    let g = fwd4 true a b c (h 0 a refl) (h 1 b refl) (h 2 c refl) in
+    let r = decode_url-encode_url rest (λ i v e. h (suc (suc (suc i))) v e) in
+    let step : decode_url (encode_url (a ∷ (b ∷ (c ∷ rest))))
+          ≡ cat (group4 true (sym true (a / 4)) (sym true (a % 4 * 16 + b / 16)) (sym true (b % 16 * 4 + c / 64)) (sym true (c % 64)))
+                (decode_url (encode_url rest)) = refl in
+    step ∙ rw (g, r) refl
+
+pub encode_url-decode_url : (s x : List ℕ) → decode_url s ≡ Some x → encode_url x ≡ s
+encode_url-decode_url [] x h = ap encode_url (flip (some-injective [] x h))
+encode_url-decode_url (c0 ∷ []) x h = absurd (none-ne-some x h)
+encode_url-decode_url (c0 ∷ (c1 ∷ [])) x h =
+    let k = inv2 true c0 c1 x h in
+    ap encode_url k.1 ∙ k.2
+encode_url-decode_url (c0 ∷ (c1 ∷ (c2 ∷ []))) x h =
+    let k = inv3 true c0 c1 c2 x h in
+    ap encode_url k.2 ∙ k.3
+encode_url-decode_url (c0 ∷ (c1 ∷ (c2 ∷ (c3 ∷ rest)))) x h =
+    let k = cat-inv (group4 true c0 c1 c2 c3) (decode_url rest) x h in
+    let m = inv4 true c0 c1 c2 c3 k.0 k.2 in
+    let ih = encode_url-decode_url rest k.1 k.3 in
+    let e : x ≡ m.0 ∷ (m.1 ∷ (m.2 ∷ k.1)) = k.4 ∙ ap (λ t. t ++ k.1) m.3 in
+    ap encode_url e
+      ∙ (ap (λ t. t ++ encode_url k.1) m.4 ∙ ap (λ t. c0 ∷ (c1 ∷ (c2 ∷ (c3 ∷ t)))) ih)
+
+-- RFC 4648 §5 without padding, canonical: decode_url s is Some x exactly when s is the
+-- encoding of the byte string x.
+pub decode_url-exact : (s x : List ℕ) → Bytes x → (decode_url s ≡ Some x) ↔ (encode_url x ≡ s)
+decode_url-exact s x h =
+    ( λ d. encode_url-decode_url s x d
+    , λ e. subst (λ t. decode_url t ≡ Some x) e (decode_url-encode_url x h) )
