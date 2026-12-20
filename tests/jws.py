@@ -1,7 +1,7 @@
 """JWS conformance of the driver's `jwsverify` and `jwsnonce` (jose_jws), against the refusal
 order of docs/PLAN.md §3.4 and tasks/WAVE2.md.
 
-    python3 -I tests/jws.py            # the binary: bazel-bin/cli/josecli, or $JOSECLI
+    python3 -I tests/jws.py [SEED]     # the binary: bazel-bin/cli/josecli, or $JOSECLI; SEED of the mutants, default 1
 
 Envelopes and headers are written here as JSON text (so that duplicates, member order, escapes
 and whitespace are the test's), and signed over P ‖ '.' ‖ Q: by the driver's fixture account key
@@ -286,9 +286,9 @@ def main():
     add("rows 7+8: unknown kid at FILL 256", "noaccount", jws(header(kid=KID + b"2")), mode="kid", kid=KID, pk=k1.pub, fill=256)
     add("rows 8+9: a flipped signature at FILL 256", "logfull", jws(H, mut=lambda s: bytes([s[0] ^ 1]) + s[1:]), fill=256)
 
-    # ---- Random mutants (seed 1): of whole bodies, and of headers re-signed over the
+    # ---- Random mutants (seed SEED, default 1): of whole bodies, and of headers re-signed over the
     # mutated bytes (so that rows 1-7 and ok are reached); the reference alone decides these.
-    rng = random.Random(1)
+    rng = random.Random(int(sys.argv[1]) if len(sys.argv) > 1 else 1)
     alphabet = b'"\\ {}[],:AZaz09-_=+/.' + bytes([0, 0x1F, 0x7F, 0x80, 0xC3, 0xFF])
 
     def mutate(b):

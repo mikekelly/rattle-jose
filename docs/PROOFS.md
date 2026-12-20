@@ -192,3 +192,21 @@ random inputs (seed 5). PASS.
 | payload encoded with the standard alphabet | `sign/src/lib.rt` `sign_jws` | proof (`sign_jws` goals `failed`, `signed`); `tests/sign.py` (51 bodies) |
 
 None was caught by neither.
+
+## JWS conformance and interop (tests only)
+
+`tests/jws.py` and `tests/interop.py` are tests, not proofs: they check the driver's
+`jwsverify`, `jwsnonce`, `jwssign`, `jwssignraw` and `i1verifyjws` against references written in
+Python. Run on `bazel-bin/cli/josecli` at aa2198e (20 December 2026, 19:36 UTC), all pass:
+
+| Test | What | Result |
+|---|---|---|
+| `jws.py` (seeds 1 and 2) | 301 written cases, every refusal row of `jwsverify` and every adjacent pair (the earlier row wins), both sides of every bound (body 32,768; protected 4,096 bytes / 5,462 characters; payload 12,288 bytes; signature 3,309 bytes; pub 1,952 bytes; url 256 bytes; FILL 255/256), duplicates literal and after unescaping, jwk+kid and neither, extra members, alg variants, wrong urls, MODE mismatches, unknown kid, POST-as-GET against `{}`, escaped base64url characters, the re-serialization check (header whitespace and member order), one-bit signature changes; each also at FILL 256; plus 600 random mutants per seed. Expected answers come from `tests/jwslib.py`'s reference (the refusal order of PLAN §3.4, its own JSON-subset parser, signatures checked by OpenSSL), which agrees with the row written for every case, and whose parser agrees with the driver's `json` on every body and header | 901 cases, 3,579 and 3,554 checks, 0 failures |
+| `interop.py` | OpenSSL 3.5.5 ML-DSA-65 both ways over the exact ASCII P.Q: 15 `jwssign` bodies taken apart by Python's `json`/`base64` and verified by OpenSSL (SPKI built from `jwskey`), 15 `jwssignraw` signatures verified by OpenSSL, 30 OpenSSL signatures (jwk and kid forms, payloads of 0 to 12,288 bytes) accepted by `jwsverify` with the header's values and by `i1verifyjws`; a changed message refused in each direction | 60 signatures, 297 checks, 0 failures |
+
+Which written cases target the plan's planted bugs: M1 (re-serialized header): "whitespace header
+with the canonical header's signature", "reordered header …", and the ok cases of headers with
+whitespace or another member order; M2 (url check skipped): the seven `wrongurl` cases; M3 (jwk
+and kid both accepted): "header with jwk and kid" in both MODEs; M4 (duplicate overwritten): the
+seven duplicate cases; M7 (`Ok` without the entry): every `badsig` case, whose answer must be
+`badsig` with LOGLEN FILL + 1.
