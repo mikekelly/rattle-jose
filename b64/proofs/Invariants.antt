@@ -1,0 +1,41 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.jose_b64.crate.given use decode_std-given, decode_url-given, encode_std-given, encode_url-given
+use Rattle.jose_b64.specs.Rfc4648 as rfc
+from Rattle.jose_b64.specs.Rfc4648 use cat
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+
+-- What is written so far, followed by the encoding of what is left, is the encoding.
+abbrev pub encode_url {𝓁} : encode_url-given {𝓁, _}
+encode_url = record {
+  loop-n = λ now. (now.i ≤ now.n) × (now.n ≡ length now.x.now)
+    × (now.out ++ rfc.encode_url (drop now.i now.x.now) ≡ rfc.encode_url now.x.now);
+  loop-n-measure = λ now. now.n - now.i;
+}
+
+abbrev pub encode_std {𝓁} : encode_std-given {𝓁, _}
+encode_std = record {
+  loop-n = λ now. (now.i ≤ now.n) × (now.n ≡ length now.x.now)
+    × (now.out ++ rfc.encode_std (drop now.i now.x.now) ≡ rfc.encode_std now.x.now);
+  loop-n-measure = λ now. now.n - now.i;
+}
+
+-- What is decoded so far, joined to the decoding of what is left, is the decoding.
+abbrev pub decode_url {𝓁} : decode_url-given {𝓁, _}
+decode_url = record {
+  loop-n = λ now. (now.i ≤ now.n) × (now.n ≡ length now.s.now)
+    × (rfc.decode_url now.s.now ≡ cat (Some now.out) (rfc.decode_url (drop now.i now.s.now)));
+  loop-n-measure = λ now. now.n - now.i;
+}
+
+abbrev pub decode_std {𝓁} : decode_std-given {𝓁, _}
+decode_std = record {
+  loop-n = λ now. (now.i ≤ now.n) × (now.n ≡ length now.s.now)
+    × (rfc.decode_std now.s.now ≡ cat (Some now.out) (rfc.decode_std (drop now.i now.s.now)));
+  loop-n-measure = λ now. now.n - now.i;
+}

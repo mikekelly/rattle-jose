@@ -1,0 +1,75 @@
+-- Facts about the twin that the decoders' loops need: how it reads a group of four from the
+-- middle of its input, and how it reads the end.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+from native.List use drop-eq-get_or-cons, drop_of_length-le, get_elem?, get_or
+from std.List use append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+from Rattle.jose_b64.specs.Rfc4648 use cat, decode_std, decode_url, group4, more_std
+
+-- Joining is associative.
+pub cat-assoc : (a : List ℕ) (g r : Option (List ℕ)) → cat (Some a) (cat g r) ≡ cat (cat (Some a) g) r
+cat-assoc a None r = refl
+cat-assoc a (Some b) None = refl
+cat-assoc a (Some b) (Some c) = ap Some (sym (append_assoc a b c))
+
+-- Four elements from i on.
+pub drop4 : (l : List ℕ) (i c0 c1 c2 c3 : ℕ)
+    → get_elem? l i ≡ Some c0 → get_elem? l (i + 1) ≡ Some c1
+    → get_elem? l (i + 2) ≡ Some c2 → get_elem? l (i + 3) ≡ Some c3
+    → drop i l ≡ c0 ∷ (c1 ∷ (c2 ∷ (c3 ∷ drop (i + 4) l)))
+drop4 l i c0 c1 c2 c3 h0 h1 h2 h3 =
+    let e1 : i + 1 + 1 ≡ i + 2 = omega in
+    let e2 : i + 2 + 1 ≡ i + 3 = omega in
+    let e3 : i + 3 + 1 ≡ i + 4 = omega in
+    let d0 = drop_next l i h0 in
+    let d1 = drop_next l (i + 1) h1 ∙ ap (λ k. c1 ∷ drop k l) e1 in
+    let d2 = drop_next l (i + 2) h2 ∙ ap (λ k. c2 ∷ drop k l) e2 in
+    let d3 = drop_next l (i + 3) h3 ∙ ap (λ k. c3 ∷ drop k l) e3 in
+    d0 ∙ ap (λ r. c0 ∷ r) (d1 ∙ ap (λ r. c1 ∷ r) (d2 ∙ ap (λ r. c2 ∷ r) d3))
+
+-- In padded base64, a group of four followed by more text is a full group.
+pub decode_std-step : (l : List ℕ) (i c0 c1 c2 c3 : ℕ)
+    → get_elem? l i ≡ Some c0 → get_elem? l (i + 1) ≡ Some c1
+    → get_elem? l (i + 2) ≡ Some c2 → get_elem? l (i + 3) ≡ Some c3
+    → i + 4 < length l
+    → decode_std (drop i l) ≡ cat (group4 false c0 c1 c2 c3) (decode_std (drop (i + 4) l))
+decode_std-step l i c0 c1 c2 c3 h0 h1 h2 h3 lt =
+    let d = drop4 l i c0 c1 c2 c3 h0 h1 h2 h3 in
+    let e = drop-eq-get_or-cons l (i + 4) 0 lt in
+    let rest : decode_std (c0 ∷ (c1 ∷ (c2 ∷ (c3 ∷ drop (i + 4) l)))) ≡ cat (group4 false c0 c1 c2 c3) (decode_std (drop (i + 4) l)) =
+        subst (λ r. decode_std (c0 ∷ (c1 ∷ (c2 ∷ (c3 ∷ r)))) ≡ cat (group4 false c0 c1 c2 c3) (decode_std r)) (sym e) refl in
+    ap decode_std d ∙ rest
+
+-- The end of the input: nothing left, or one character left (url form).
+pub decode_url-none1 : (l : List ℕ) (i : ℕ) → length l ≡ i + 1 → decode_url (drop i l) ≡ None
+decode_url-none1 l i h =
+    let e = drop-eq-get_or-cons l i 0 omega ∙ ap (λ r. get_or l i 0 ∷ r) (drop_of_length-le l {i = suc i} omega) in
+    ap decode_url e
+
+-- The end of padded base64: one to three characters left.
+pub decode_std-short : (l : List ℕ) (i : ℕ) → i < length l → length l < i + 4 → decode_std (drop i l) ≡ None
+decode_std-short l i lo hi =
+    let a = drop-eq-get_or-cons l i 0 lo in
+    let cases : (length l ≡ suc i) ⊎ ((length l ≡ suc (suc i)) ⊎ (length l ≡ suc (suc (suc i)))) = omega in
+    elim cases [
+      inl h1 ↦
+        ap decode_std (a ∙ ap (λ r. get_or l i 0 ∷ r) (drop_of_length-le l {i = suc i} omega))
+    | inr more ↦
+        let b = drop-eq-get_or-cons l (suc i) 0 omega in
+        elim more [
+          inl h2 ↦
+            ap decode_std (a ∙ ap (λ r. get_or l i 0 ∷ r)
+              (b ∙ ap (λ r. get_or l (suc i) 0 ∷ r) (drop_of_length-le l {i = suc (suc i)} omega)))
+        | inr h3 ↦
+            let c = drop-eq-get_or-cons l (suc (suc i)) 0 omega in
+            ap decode_std (a ∙ ap (λ r. get_or l i 0 ∷ r)
+              (b ∙ ap (λ r. get_or l (suc i) 0 ∷ r)
+                (c ∙ ap (λ r. get_or l (suc (suc i)) 0 ∷ r) (drop_of_length-le l {i = suc (suc (suc i))} omega))))
+        ]
+    ]
