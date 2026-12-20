@@ -1,0 +1,113 @@
+-- Facts about the twin's readers, one step at a time, in the form in which the code's goals
+-- need them.
+
+from Rattle.jose_obj.specs.Obj use
+    flat, kind_of, members, name_of, object, skip, step_of, text_of, value, whole
+from Rattle.jose_obj.types use Val
+from Rattle.jose_json.types use BeginArr, BeginObj, Close, Event, False, Name, Null, Text, True
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, false, length, true, ℕ, ◌++◌, ◌-◌, ◌+◌, ◌∷◌,
+    ◌≡◌, ◌≢◌, ◌≤◌, ◌<◌, refl, inl, inr, ◌⊎◌
+
+-- ---- Events
+
+pub step-range : (e : Event) → step_of e ≤ 2
+step-range BeginObj = omega
+step-range BeginArr = omega
+step-range Close = omega
+step-range (Name n) = omega
+step-range (Text s) = omega
+step-range True = omega
+step-range False = omega
+step-range Null = omega
+
+-- ---- skip
+
+pub skip-empty : (d : ℕ) → d ≢ 0 → skip d [] ≡ None
+skip-empty zero nz = absurd (nz refl)
+skip-empty (suc d) nz = refl
+
+pub skip-close : (d : ℕ) (e : Event) (es : List Event) → d ≢ 0 → step_of e ≡ 0 → skip d (e ∷ es) ≡ skip (d - 1) es
+skip-close zero e es nz h = absurd (nz refl)
+skip-close (suc d) e es nz h = grind (h)
+
+pub skip-flat : (d : ℕ) (e : Event) (es : List Event) → d ≢ 0 → step_of e ≡ 1 → skip d (e ∷ es) ≡ skip d es
+skip-flat zero e es nz h = absurd (nz refl)
+skip-flat (suc d) e es nz h = grind (h)
+
+pub skip-open : (d : ℕ) (e : Event) (es : List Event) → d ≢ 0 → step_of e ≡ 2 → skip d (e ∷ es) ≡ skip (d + 1) es
+skip-open zero e es nz h = absurd (nz refl)
+skip-open (suc d) e es nz h = grind (h)
+
+-- ---- flat
+
+pub flat-empty : (acc : List (List ℕ × List ℕ)) → flat acc [] ≡ None
+flat-empty acc = refl
+
+pub flat-close : (acc : List (List ℕ × List ℕ)) (e : Event) (es : List Event) → step_of e ≡ 0
+  → flat acc (e ∷ es) ≡ Some (acc, es)
+flat-close acc e [] h = grind (h)
+flat-close acc e (e2 ∷ es) h = grind (h)
+
+pub flat-last : (acc : List (List ℕ × List ℕ)) (e : Event) → step_of e ≢ 0 → flat acc (e ∷ []) ≡ None
+flat-last acc e h = grind (h)
+
+pub flat-noname : (acc : List (List ℕ × List ℕ)) (e1 e2 : Event) (es : List Event) → step_of e1 ≢ 0
+  → name_of e1 ≡ None → flat acc (e1 ∷ e2 ∷ es) ≡ None
+flat-noname acc e1 e2 es h hn = grind (h, hn)
+
+pub flat-notext : (acc : List (List ℕ × List ℕ)) (e1 e2 : Event) (es : List Event) (n : List ℕ)
+  → step_of e1 ≢ 0 → name_of e1 ≡ Some n → text_of e2 ≡ None → flat acc (e1 ∷ e2 ∷ es) ≡ None
+flat-notext acc e1 e2 es n h hn ht = grind (h, hn, ht)
+
+pub flat-next : (acc : List (List ℕ × List ℕ)) (e1 e2 : Event) (es : List Event) (n s : List ℕ)
+  → step_of e1 ≢ 0 → name_of e1 ≡ Some n → text_of e2 ≡ Some s
+  → flat acc (e1 ∷ e2 ∷ es) ≡ flat (acc ++ [ (n, s) ]) es
+flat-next acc e1 e2 es n s h hn ht = grind (h, hn, ht)
+
+-- ---- members
+
+pub members-spent : (f : ℕ) (acc : List (List ℕ × Val)) (es : List Event) → f ≡ 0 → members f acc es ≡ None
+members-spent zero acc es h = refl
+members-spent (suc f) acc es h = absurd (omega h)
+
+pub members-empty : (f : ℕ) (acc : List (List ℕ × Val)) → f ≢ 0 → members f acc [] ≡ None
+members-empty zero acc nz = absurd (nz refl)
+members-empty (suc f) acc nz = refl
+
+pub members-close : (f : ℕ) (acc : List (List ℕ × Val)) (e : Event) (es : List Event) → f ≢ 0
+  → step_of e ≡ 0 → members f acc (e ∷ es) ≡ Some (acc, es)
+members-close zero acc e es nz h = absurd (nz refl)
+members-close (suc f) acc e es nz h = grind (h)
+
+pub members-noname : (f : ℕ) (acc : List (List ℕ × Val)) (e : Event) (es : List Event) → f ≢ 0
+  → step_of e ≢ 0 → name_of e ≡ None → members f acc (e ∷ es) ≡ None
+members-noname zero acc e es nz h hn = absurd (nz refl)
+members-noname (suc f) acc e es nz h hn = grind (h, hn)
+
+pub members-novalue : (f : ℕ) (acc : List (List ℕ × Val)) (e : Event) (es : List Event) (n : List ℕ)
+  → f ≢ 0 → step_of e ≢ 0 → name_of e ≡ Some n → value es ≡ None → members f acc (e ∷ es) ≡ None
+members-novalue zero acc e es n nz h hn hv = absurd (nz refl)
+members-novalue (suc f) acc e es n nz h hn hv = grind (h, hn, hv)
+
+pub members-next : (f : ℕ) (acc : List (List ℕ × Val)) (e : Event) (es r : List Event) (n : List ℕ) (v : Val)
+  → f ≢ 0 → step_of e ≢ 0 → name_of e ≡ Some n → value es ≡ Some (v, r)
+  → members f acc (e ∷ es) ≡ members (f - 1) (acc ++ [ (n, v) ]) r
+members-next zero acc e es r n v nz h hn hv = absurd (nz refl)
+members-next (suc f) acc e es r n v nz h hn hv = grind (h, hn, hv)
+
+-- ---- object
+
+pub object-start : (e : Event) (es : List Event) → kind_of e ≡ 1
+  → object (e ∷ es) ≡ whole (members (length es) [] es)
+object-start e es h = grind (h)
+
+pub object-other : (e : Event) (es : List Event) → kind_of e ≢ 1 → object (e ∷ es) ≡ None
+object-other e es h = grind (h)
+
+pub whole-nil : (acc : List (List ℕ × Val)) → whole (Some (acc, [])) ≡ Some acc
+whole-nil acc = refl
+
+pub whole-cons : (acc : List (List ℕ × Val)) (x : Event) (xs : List Event) → whole (Some (acc, x ∷ xs)) ≡ None
+whole-cons acc x xs = refl

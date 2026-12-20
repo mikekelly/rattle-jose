@@ -1,0 +1,80 @@
+-- Goals of `skip` and `object` that the tactic leaves: one step of the twin's `skip` and
+-- `members`, with the readers' contracts as facts.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Answers ⦃this_target : ThisTarget⦄ where
+
+from Rattle.jose_obj.crate.needs use object-loop-f-preserved-goal, skip-loop-n-preserved-goal
+from Rattle.jose_obj.crate.proofs.Steps use
+    members-next, skip-close, skip-flat, skip-open, step-range
+use Rattle.jose_obj.specs.Obj as obj
+use Rattle.jose_obj.specs.Code as code
+from Rattle.jose_json.types use Event
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+from RattleGenerated.Prelude use
+    List, None, Option, Some, [], drop, length, ℕ, ◌++◌, ◌-◌, ◌+◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌<◌,
+    refl, inl, inr
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub skip-loop-n-preserved {𝓁} : skip-loop-n-preserved-goal {𝓁}
+skip-loop-n-preserved known =
+  let L : List Event = known.args.evs.now in
+  let j : ℕ = known.loop-n.j in
+  let n : ℕ = known.loop-n.n in
+  let v : Event = known.element-evs.value in
+  let inv = known.loop-n.invariant in
+  let e0 : drop j L ≡ v ∷ drop (j + 1) L = drop_next L j known.element-evs.is in
+  let st : obj.step_of v ≡ known.step_of-s.result = sym known.step_of-s.ensures.value in
+  let nz : n ≢ 0 = λ z. omega (z, known.loop-n-test.is) in
+  let jr : known.j.result ≡ j + 1 = known.j.is in
+  let steq : obj.skip known.args.d (drop known.args.i L) ≡ obj.skip known.if-s-eq0.n (drop (j + 1) L) =
+    elim known.if-s-eq0.branch [
+        inl way ↦
+          inv.3 ∙ ap (λ x. obj.skip n x) e0
+            ∙ skip-close n v (drop (j + 1) L) nz (st ∙ way.if-s-eq0.is)
+            ∙ ap (λ m. obj.skip m (drop (j + 1) L)) (sym (way.n-is ∙ way.n.is))
+      | inr way ↦ elim way.if-s-eq2.branch [
+            inl w2 ↦
+              inv.3 ∙ ap (λ x. obj.skip n x) e0
+                ∙ skip-open n v (drop (j + 1) L) nz (st ∙ w2.if-s-eq2.is)
+                ∙ ap (λ m. obj.skip m (drop (j + 1) L)) (sym (way.n-is ∙ w2.n-is ∙ w2.n.is))
+          | inr w2 ↦
+              inv.3 ∙ ap (λ x. obj.skip n x) e0
+                ∙ skip-flat n v (drop (j + 1) L) nz
+                    (omega (st, way.if-s-eq0.is, w2.if-s-eq2.is, step-range v))
+                ∙ ap (λ m. obj.skip m (drop (j + 1) L)) (sym (way.n-is ∙ w2.n-is))
+          ]
+      ] in
+  let nb : known.if-s-eq0.n ≤ 1 + (known.j.result - known.args.i) =
+    elim known.if-s-eq0.branch [
+        inl way ↦ omega (inv.2, way.n-is, way.n.is, jr, inv.0)
+      | inr way ↦ elim way.if-s-eq2.branch [
+            inl w2 ↦ omega (inv.2, way.n-is, w2.n-is, w2.n.is, jr, inv.0)
+          | inr w2 ↦ omega (inv.2, way.n-is, w2.n-is, jr, inv.0)
+          ]
+      ] in
+  ( omega (inv.0, jr)
+  , omega (jr, known.if-j-len.is, known.len.ensures.value)
+  , nb
+  , rw jr steq
+  )
+
+pub object-loop-f-preserved {𝓁} : object-loop-f-preserved-goal {𝓁}
+object-loop-f-preserved known =
+  let L : List Event = known.args.evs.now in
+  let i : ℕ = known.loop-f.i in
+  let e : Event = known.element-evs-2.value in
+  let inv = known.loop-f.invariant in
+  let p = known.in-Some-value.field-0 in
+  let e0 : drop i L ≡ e ∷ drop (i + 1) L = drop_next L i known.element-evs-2.is in
+  let st : obj.step_of e ≢ 0 = λ z. known.if-step_of-eq0.is (known.step_of.ensures.value ∙ z) in
+  let hn : obj.name_of e ≡ Some known.in-Some.field-0 = sym known.name_of.ensures.value ∙ known.in-Some.is in
+  let hv : obj.value (drop (i + 1) L) ≡ Some (p.0, drop p.1 L) =
+    known.value.ensures.value ∙ ap (λ r. code.at_pair L r) known.in-Some-value.is in
+  let step = members-next known.loop-f.f known.loop-f.acc e (drop (i + 1) L) (drop p.1 L) known.in-Some.field-0 p.0
+    known.if-f-eq0.is st hn hv in
+  let eq : obj.object L ≡ obj.whole (obj.members known.f-2.result known.borrow-push.new (drop p.1 L)) =
+    rw (known.f-2.is, known.push.ensures.value) (inv.1 ∙ ap (λ x. obj.whole (obj.members known.loop-f.f known.loop-f.acc x)) e0
+      ∙ ap obj.whole step) in
+  let fb : p.1 ≤ length L = subst (λ r. code.fits_pair L r) known.in-Some-value.is known.value.ensures.bound in
+  (fb, eq)

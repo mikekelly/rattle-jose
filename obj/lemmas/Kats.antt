@@ -1,0 +1,61 @@
+-- Known answers of the twin, each proved by `refl` (kernel evaluation). Names and strings are
+-- short byte lists: 97 'a', 98 'b', ….
+
+from RattleGenerated.Prelude use None, Some, [], refl, ◌∷◌, ◌≡◌
+from Rattle.jose_obj.specs.Obj use lookup, lookup_text, object
+from Rattle.jose_obj.types use VFlat, VOther, VText
+from Rattle.jose_json.types use BeginArr, BeginObj, Close, False, Name, Null, Text, True
+
+-- {}
+pub kat-empty : object [ BeginObj, Close ] ≡ Some []
+kat-empty = refl
+
+-- a header shape: {"a":"x","j":{"k":"A","p":"AA"},"n":"n"}, the jwk flat
+pub kat-header : object [ BeginObj, Name [ 97 ], Text [ 120 ], Name [ 106 ], BeginObj, Name [ 107 ], Text [ 65 ],
+    Name [ 112 ], Text [ 65, 65 ], Close, Name [ 110 ], Text [ 110 ], Close ]
+  ≡ Some [ ([ 97 ], VText [ 120 ]), ([ 106 ], VFlat [ ([ 107 ], [ 65 ]), ([ 112 ], [ 65, 65 ]) ]), ([ 110 ], VText [ 110 ]) ]
+kat-header = refl
+
+-- an envelope with an extra array member: {"p":"x","e":["a",{}],"s":"y"}
+pub kat-array-member : object [ BeginObj, Name [ 112 ], Text [ 120 ], Name [ 101 ], BeginArr, Text [ 97 ], BeginObj,
+    Close, Close, Name [ 115 ], Text [ 121 ], Close ]
+  ≡ Some [ ([ 112 ], VText [ 120 ]), ([ 101 ], VOther), ([ 115 ], VText [ 121 ]) ]
+kat-array-member = refl
+
+-- a member that is an object with a non-string member: {"a":{"b":true}}
+pub kat-not-flat : object [ BeginObj, Name [ 97 ], BeginObj, Name [ 98 ], True, Close, Close ]
+  ≡ Some [ ([ 97 ], VOther) ]
+kat-not-flat = refl
+
+-- a nested object inside: {"a":{"b":{}},"c":null}
+pub kat-nested : object [ BeginObj, Name [ 97 ], BeginObj, Name [ 98 ], BeginObj, Close, Close, Name [ 99 ], Null, Close ]
+  ≡ Some [ ([ 97 ], VOther), ([ 99 ], VOther) ]
+kat-nested = refl
+
+-- an empty member object is flat: {"a":{}}
+pub kat-empty-flat : object [ BeginObj, Name [ 97 ], BeginObj, Close, Close ] ≡ Some [ ([ 97 ], VFlat []) ]
+kat-empty-flat = refl
+
+-- no object
+pub kat-array : object [ BeginArr, Close ] ≡ None
+kat-array = refl
+
+pub kat-text : object [ Text [ 97 ] ] ≡ None
+kat-text = refl
+
+pub kat-trailing : object [ BeginObj, Close, Null ] ≡ None
+kat-trailing = refl
+
+pub kat-unclosed : object [ BeginObj, Name [ 97 ], False ] ≡ None
+kat-unclosed = refl
+
+-- lookups: the first match
+pub kat-lookup : lookup [ 98 ] [ ([ 97 ], VOther), ([ 98 ], VText [ 1 ]), ([ 98 ], VOther) ] ≡ Some (VText [ 1 ])
+kat-lookup = refl
+
+pub kat-lookup-none : lookup [ 99 ] [ ([ 97 ], VOther) ] ≡ None
+kat-lookup-none = refl
+
+pub kat-lookup_text : lookup_text [ 112 ] [ ([ 107 ], [ 65 ]), ([ 112 ], [ 66 ]) ] ≡ Some [ 66 ]
+kat-lookup_text = refl
+

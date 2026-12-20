@@ -6,4 +6,14 @@ from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
 from native.List use drop_of_length-le, elements, lengths
 from std.List use append-nil, append_assoc
 
-pub ruleset default_tactic = (auto, append-nil, append_assoc, drop_next, drop_of_length-le, lengths)
+pub mod Steps
+pub mod Answers
+from Rattle.jose_obj.crate.proofs.Steps use
+    flat-close, flat-empty, flat-last, flat-next, flat-noname, flat-notext, members-close,
+    members-empty, members-next, members-noname, members-novalue, members-spent, object-other,
+    object-start, skip-close, skip-empty, skip-flat, skip-open, step-range, whole-cons, whole-nil
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc, drop_next, drop_of_length-le, lengths,
+    flat-close, flat-empty, flat-last, flat-next, flat-noname, flat-notext, members-close,
+    members-empty, members-next, members-noname, members-novalue, members-spent, object-other,
+    object-start, skip-close, skip-empty, skip-flat, skip-open, step-range, whole-cons, whole-nil)

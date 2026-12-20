@@ -144,9 +144,11 @@ fn kind_of(e: &Event) -> usize
 
 // ---- Readers
 
-/// The index after the ends of the `d` (at most 1) containers that are open at `i`.
+/// The index after the ends of the `d` (at most 1) containers that are open at `i` (after the
+/// first event).
 fn skip(evs: &[Event], i: usize, d: usize) -> Option<usize>
     requires { d ≤ 1 }
+    requires { 1 ≤ i }
     requires { i ≤ length evs.now }
     ensures value { obj.skip d (drop i evs.now) ≡ code.rest_at evs.now result }
     ensures bound { code.fits evs.now result }
