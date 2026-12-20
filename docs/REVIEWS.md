@@ -23,7 +23,7 @@ exact log-append equations); findings 1–8 blocking. **Disposition:** PLAN.md r
 | 7 | The RFC 9964 JWS cannot pass the profile verifier | **Fixed.** M1 split: the published JWS verifies through the I1 wrapper on its exact components (`i1verifyjws`); `jwsverify` refuses it as `malformed`; profile-conforming JWSs verify (tests/rfc9964.py, tests/jws.py). No permissive mode. |
 | 8 | Thumbprint API is ML-DSA-65 only; zero seed not injectable | **Fixed.** hashlib recomputation for all three kids; driver comparison for ML-DSA-65 (tests/thumbprint.py); the zero-seed assertion dropped. |
 | 9 | Signing-input wording; escaped representations | **Fixed.** Wording corrected (ASCII of the extracted string values). Tests: an outer `\u` escape still verifies; a header with other whitespace or order verifies only with a signature over its own bytes. |
-| 10 | Closed member sets vs general JOSE | **Recorded** in SPEC-REVIEW as profile restrictions; ruling requested (C-CR3). The 1,952-byte check is described as encoding validity, not provenance. |
+| 10 | Closed member sets vs general JOSE | **Recorded** in SPEC-REVIEW as profile restrictions; D-J1 approved by CR-7. The 1,952-byte check is described as encoding validity, not provenance. |
 | 11 | JSON depth, node counting, fuel | **Fixed** by worker J's twin: depth and value counting as Astra defined; recursion by depth with fuel proved adequate; the duplicate KAT is `{"a":"","a":""}`. |
 | 12 | base64/PEM theorem domains; two-certificate chain | **Fixed/recorded.** Exactness carries the byte hypothesis; decoding is proved to give bytes; the two-certificate check is F's (handoff). |
 | 13 | SHA-256 bound through the implementation | **Fixed** by worker S: usize lengths, the bit length proved, the bound a `requires` discharged by every caller; the 163-byte LongMsg vector used; ACVP SHA2-256 fetched with provenance; README's "no precondition" sentence updated. |
@@ -54,20 +54,20 @@ docs/HANDOFF.md.
 | # | Finding | Disposition |
 |---|---|---|
 | 1 | Nonce theorems absent | **Fixed** (`e9db11e`, worker B): `check-nonce`, `unreadable-unparseable` in `jws/lemmas/Nonce.antt`, proved, registered, in PROOFS. |
-| 2 | JWS mutation evidence missing | **Fixed** (`b7d2638`, `0f0e4d9`, worker B): twelve exact plants in `tests/mutations_jws.py` (M1, M2, M3, M7, M8a–d, M9, LogFull, twin `priv`, R6/R7 order), each refused by the proof; test outcomes recorded, including the four that no test can show and why. |
-| 3 | R4 identifies the nonce only for bodies inside the JSON subset | **Proposed as C-CR4** (rattle-http `0da3bdb`): states exactly when the protected header and nonce are identified (the whole body a document of the subset with a `protected` string … ), why (one parser for verdict and nonce, ambiguity of duplicates, a nonce left unconsumed stays single-use), and F's integration cases. The code is unchanged pending the ruling; a lenient second outer parser is not proposed. |
+| 2 | JWS mutation evidence missing | **Fixed** (`b7d2638`, `0f0e4d9`, worker B): twelve exact plants in `tests/mutations_jws.py` (M1, M2, M3, M7, M8a–d, M9, LogFull, twin `priv`, R6/R7 order), each refused by the proof; test outcomes recorded, including the three that no test can show (M3, M8d, the twin `priv` plant) and why; M1's seven test failures are five false refusals and two false acceptances (C-R3). |
+| 3 | R4 identifies the nonce only for bodies inside the JSON subset | **Proposed as C-CR4** (rattle-http `0da3bdb`): states exactly when the protected header and nonce are identified (the whole body a document of the subset with a `protected` string … ), why (one parser for verdict and nonce, ambiguity of duplicates, a nonce left unconsumed stays single-use), and F's integration cases. Approved as built by CR-7 (rattle-http `757b1c9`); the code needed no change. |
 | 4 | Capacity equivalence only implicit | **Fixed** (`81073a3`): new `capacity` clause (`Passed V → full → LogFull`) and `length log.old.entries < LOG_LIMIT` in the `ok` and `bad` clauses. |
 | 5 | Frozen `JwsVerified` representation | **Fixed** (`81073a3`): twin lemmas `verdict-parts`, `check-accepts` (`Accepts body`), `check-alg` (the received `alg`), `resolve-key` (the selected key) in `jws/lemmas/Accepts.antt`; the C-note explains how F keeps the body witness (rattle-http `0da3bdb`). |
 | 6 | JWS KATs absent | **Fixed** (`0091183`, worker B): 47 `refl` KATs on the decision after decoding, including a positive AKP key and signature from RFC 9964's figures. |
 | 7 | Signing round trip overstated as tested | **Fixed**: the round trip is now **proved** (`76ce998`, worker J: `check-jwk`, `check-kid`, `read-back-*`), and worker S's tests feed real `jwssign` bodies into `jwsverify` (`cc7b29d`). |
 | 8 | Tests can silently become partial | **Fixed** by worker S: missing commands fatal, expected counts, all cases at both fills, `tests/protocol.py` added (`cc7b29d`). |
 | 9 | Random interop key mistaken for JSON | **Fixed** by worker S (`jwslib.header` takes raw keys and serialized JWKs separately). |
-| 10 | C-CR3 understates the RFC rules | **Fixed** (rattle-http `0da3bdb`): the RFCs *require* ignoring; D-J1 proposed with the serialization, header and key rules cited. |
+| 10 | C-CR3 understates the RFC rules | **Fixed** (rattle-http `0da3bdb`): the RFCs *require* ignoring; D-J1, with the serialization, header and key rules cited, frozen by CR-7. |
 | 11 | Claims-table qualifications | **Fixed** (`86d7fd5`, `59a02e9`): the Reviewed row names this review; the signing row names O1, O2, H-WRAP-SIGN, H-MLDSA-SIGN; the driver row carries the backend theorem's qualification; `decode_url-bytes`, `decode_std-bytes`, `decode_chain-bytes` added (worker B); seed revisions recorded (worker S); SHA-2's non-status rows moved to "What is not claimed" (worker S, branch `sha256`). |
 | 12 | Original-byte verification sound | Noted; preserved by findings 4 and 5. F's obligations stand (C-note). |
 | 13 | Codecs conform; `lookup` gives the value, not provably the first index | **Fixed** (`2ed13d7`, worker J): `lookup`/`lookup_text` gain `first` and `none` clauses (the first member with the name; None exactly when no member has it). |
 | 14 | SHA-256 conforms | Noted; the C-note asks to promote H-SHA256 for the bounded one-shot contract. |
-| 15 | Interop and proposals appropriate | Noted; C-CR1 and C-CR2 await the orchestrator's ruling. |
+| 15 | Interop and proposals appropriate | Noted; C-CR1 and C-CR2 approved by CR-7. |
 
 **Not re-reviewed:** the fixes have no second Astra pass unless HANDOFF records one.
 

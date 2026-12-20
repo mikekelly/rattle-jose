@@ -165,13 +165,14 @@ their sections).
 | `resolve`, `verdict` (R9, R10) | ACME.md rows 9–10; RFC 8555 §6.4 (url equals the request URL), §6.2 (`jwk` for newAccount, `kid` otherwise); INTERFACES.md F's `authenticate` step 3 | byte-for-byte url; then the key form against the route (`WrongKeyForm`, C-CR2); then `accounts kid`. |
 | `protected_nonce` | ACME.md rows 4–5; RFC 8555 §6.5 | from `read_protected`'s header: `Unparseable`, `Missing`, `NotText` or the string. |
 
-**Profile restrictions, not RFC requirements (C-R1 finding 10; C-CR3).** RFC 7515 §4 and RFC
-7517 §4 let a recipient ignore unrecognised members; this profile refuses them (closed member
-sets). PROFILE.md states it; whether it needs deviation identifiers is C-CR3. Also stricter than
+**Deviation D-J1 (frozen by CR-7; C-R1 finding 10, C-R2 finding 10).** RFC 7515 §4
+(unrecognised non-critical header parameters), §7.2.1–7.2.2 (other flattened-serialization
+members) and RFC 7517 §4 (unrecognised JWK members) require a recipient to ignore them; this
+profile refuses them (closed member sets), as PROFILE's deviation D-J1 declares. Also stricter than
 RFC 8259: the JSON subset (no numbers, limits, duplicates refused), so an envelope with any
 member the subset refuses is unreadable.
 
 Evidence: the twin is what `check`, `protected_nonce` and `verify_jws` are proved against;
-tests/jws.py's reference (written from PLAN §3.4 independently of the twin) agrees on 901 cases
+tests/jws.py's reference (written from PLAN §3.4 independently of the twin) agrees on 905 cases
 per seed; tests/rfc9964.py checks the published example's signature input; twin KATs and the
 nonce lemmas are in `jws/lemmas/` (worker B).

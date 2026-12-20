@@ -18,7 +18,8 @@ README and docs/PROOFS.md; the conformance review is C-R2 (docs/REVIEWS.md).
 cd ~/code/rattle-jose
 sha256sum ../rattle/rattle/build/rattle        # f33002fb…47e0
 tools/b build //cli:josecli                     # slice-lock 8-15; the verdict
-for t in b64 pem json thumbprint rfc9964 sign jws interop; do python3 -I tests/$t.py; done
+for t in b64 pem json thumbprint rfc9964 sign protocol jws interop; do python3 -I tests/$t.py; done
+python3 -I tests/jws.py 2
 cd ../rattle-sha2-sha256 && tools/b build //... && for t in cavp acvp differential protocol; do python3 -I tests/$t.py bazel-bin/cli/sha2cli; done
 ```
 
@@ -46,8 +47,8 @@ shared crate's), and F's side of I-7 (above).
 
 ## Change requests
 
-C-CR1, C-CR2, C-CR3 and the C-note (rattle-http WORKSTREAMS.md, 20 Dec 19:50 UTC). Not applied
-to frozen documents; C implements C-CR1 and C-CR2 as proposed.
+C-CR1–C-CR4 were approved as built by CR-7 (rattle-http `757b1c9`): `JwsError::LogFull` → `500`
+in INTERFACES "C's result", ACME.md rows 4 and 10, and deviation D-J1 in PROFILE. None is open.
 
 ## Output bases
 
