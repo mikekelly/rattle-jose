@@ -177,7 +177,7 @@ its depth counter below the address space.
 | Success | `result ≡ Ok b` → for some `s`, the log gains exactly `entry Sign Jws k (msg.jws P Q) s true`, and `b ≡ twin.serialize P Q (encode_url s)` | **Proved** |
 | Log id | `log.new.id ≡ log.old.id` | **Proved** |
 | Twin KATs | 11 theorems by `refl` (`sign/lemmas/Kats.antt`): both header forms with escaping, P, the body, and the bounds (nonce 256/257, payload 12,289, a full-size key with short texts and with 2×256 escaped control bytes) | **Proved** |
-| Round trip over the JWS twin | `specs.jws.check (serialize …) ≡ Ok (header, payload)` on the admissible domain | **Open** (stretch; not started) |
+| Round trip over the JWS twin | `check-jwk`, `check-kid` (`sign/lemmas/RoundTrip.antt`): for admissible inputs, a 1,952-byte key (jwk form), a 3,309-byte `s` and byte inputs (`small`), `Jws.check (serialize P Q (encode_url s)) ≡ Ok ((nonce, url, key'), payload, P, Q, s)` with `key'` = `Jwk pk` or `Kid kid`; `read-back-jwk`/`read-back-kid`: `Jws.decode` gives the header and payload, `Jws.signing_input` is `msg.jws P Q` (the message of `sign_jws`'s Sign entry) and `Jws.sig` is `s` | **Proved** |
 
 `tests/sign.py`: 347 requests, 96 bodies checked with Python alone (exact text, canonical
 base64url, header bytes and members, `json` round trip of every text) and each signature equal to
