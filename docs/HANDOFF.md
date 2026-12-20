@@ -1,6 +1,7 @@
 # Handoff (workstream C)
 
-**Last result (20 Dec 2026, 20:10 UTC).** rattle-jose `ff76859` (driver unchanged since `3dd7bf5`), rattle-sha2 `sha256` `cd39a31` (code as at `bdeba18`),
+**Last result (20 Dec 2026, 21:10 UTC).** rattle-jose `fa628ed` (sign_jws's read-back clause for F; josecli
+`b695545c04398e106c7ddc6abac056a30a5f4b52f603a799c60d4c5a474bcd93`; sign.py, jws.py seeds 1–2 and interop.py rerun, 0 failures). Before that: rattle-jose `ff76859` (driver unchanged since `3dd7bf5`), rattle-sha2 `sha256` `cd39a31` (code as at `bdeba18`),
 rattle-http/shared `fbe939b`; `tools/b build //cli:josecli` exits 0; josecli SHA-256
 `abaf3354dfdf47d37b1a55389eb65e686043117899c0479b22740a1542c90fd4`. Tests, all 0 failures: b64
 67,316; pem 1,485; json PASS (4,000 documents/seed, 1,814 write_text); thumbprint 90; rfc9964 12;

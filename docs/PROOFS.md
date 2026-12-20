@@ -200,6 +200,24 @@ random inputs (seed 5). PASS.
 | kid written without escaping | `sign/src/lib.rt` `header` | proof (`header` goal `returns`); `tests/sign.py` (18 bodies) |
 | payload encoded with the standard alphabet | `sign/src/lib.rt` `sign_jws` | proof (`sign_jws` goals `failed`, `signed`); `tests/sign.py` (51 bodies) |
 
+**The read-back clause (F's gap, 20 Dec 21:10 UTC, `fa628ed`).** `sign_jws`'s `signed` clause
+now also gives `length s ≡ 3309`, `small s ≡ true`, `Jws.signing_input b ≡ msg.jws P Q` and
+`Jws.sig b ≡ s`, so a consumer reads the signed message and signature back from the body through
+the verifier's twin without further hypotheses. Proved from the signature's array type
+(`to_bytes`: length 3,309, bytes) and the twin lemmas `bytes-small` and `read-back`
+(`sign/lemmas/RoundTrip.antt`, both key forms). Plants (exact, `tests/mutations_sign.py N DIR`, in a
+disposable worktree, each refused by the proof — `sign_jws-returns-clause-signed` no longer
+type-checks):
+
+| Bug | Where | Caught by |
+|---|---|---|
+| `slen`: the clause claims a 3,308-byte signature | `sign_jws`'s contract | proof (`length … ≡ 3309` given, `≡ 3308` expected) |
+| `ssig`: the clause claims the body's JWS signature is `encode_url s` | the same | proof |
+| `sinput`: the clause claims the signing input with P and Q swapped | the same | proof |
+
+No code-only plant can falsify just the new conjuncts: `s` is the wrapper's `Sig65` and the body
+equation already fixes the body; the conjuncts are consequences that F can now use directly.
+
 None was caught by neither.
 
 ## JWS conformance and interop (tests only)
