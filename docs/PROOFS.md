@@ -39,3 +39,75 @@ plants, `tests/json.py` was also run on a driver built from the planted code wit
 | the twin's depth limit 5 | `json/specs/Rfc8259.antt` `max_depth` | KATs `refuse-depth-5`, `refuse-depth-5-arrays` (code unchanged) |
 
 None was caught by neither.
+
+## base64
+
+`bazel build //b64:jose_b64` checks every claim below; the crate has no axioms, no `unproved`
+module and no `proved = False`.
+
+| Claim | Statement | Status |
+|---|---|---|
+| `encode_url` computes the twin | `pub fn encode_url(x: &[u8]) -> Vec<u8> ensures { result ≡ specs.encode_url x.now }`, `#[total]`, no `requires` | **Proved** |
+| `decode_url` computes the twin | `pub fn decode_url(s: &[u8]) -> Option<Vec<u8>> ensures { result ≡ specs.decode_url s.now }`, `#[total]`, no `requires` | **Proved** |
+| `encode_std` computes the twin | `pub fn encode_std(x: &[u8]) -> Vec<u8> ensures { result ≡ specs.encode_std x.now }`, `#[total]`, no `requires` | **Proved** |
+| `decode_std` computes the twin | `pub fn decode_std(s: &[u8]) -> Option<Vec<u8>> ensures { result ≡ specs.decode_std s.now }`, `#[total]`, no `requires` | **Proved** |
+| Exactness, url form | `decode_url-exact : (s x : List ℕ) → Bytes x → (decode_url s ≡ Some x) ↔ (encode_url x ≡ s)` (`b64/lemmas/Exact.antt`) | **Proved** |
+| Exactness, standard form | `decode_std-exact : (s x : List ℕ) → Bytes x → (decode_std s ≡ Some x) ↔ (encode_std x ≡ s)` | **Proved** |
+| Lengths | `encode_url-length : length (encode_url x) ≡ url_length (length x)`, `encode_std-length` likewise | **Proved** |
+| Twin KATs | 82 theorems by `refl` (`b64/lemmas/Kats.antt`) | **Proved** |
+
+Each direction of exactness is also a theorem of its own: `decode_url-encode_url : Bytes x →
+decode_url (encode_url x) ≡ Some x` and `encode_url-decode_url : decode_url s ≡ Some x →
+encode_url x ≡ s` (no hypothesis), and the same for `_std`. `Bytes x` is
+`(i b : ℕ) → get_elem? x i ≡ Some b → b < 2 ^ 8`, which is Rattle's `EachItem ℕ (λ item. item
+< 2 ^ 8) x`: a caller passes the `ranges` fact of its `&[u8]` or `Vec<u8>`.
+
+How the proof goes: the helpers (`sym`, `val`, `put_*`, `take*`) are proved by the default
+tactic against the twin pieces of the same names. Each public function is one index loop over
+full groups with the invariant "what is written, joined to the twin on what is left, is the
+twin on all" (`proofs/Invariants.antt`); `proofs/Steps.antt` states how the twin reads a group
+in the middle of its input and how it reads the end. The exactness proofs invert each decoder
+piece (`inv2`, `inv3`, `inv4`: a group that decodes is the encoding of what it decodes to) and
+run each encoder piece back (`fwd2`, `fwd3`, `fwd4`), by induction three bytes or four
+characters at a time.
+
+## PEM
+
+`bazel build //pem:jose_pem` checks every claim below; no axioms, no `unproved`, no
+`proved = False`.
+
+| Claim | Statement | Status |
+|---|---|---|
+| `encode_cert` computes the twin | `pub fn encode_cert(der: &[u8]) -> Vec<u8> ensures { result ≡ specs.encode_cert der.now }`, `#[total]`, **no `requires`** (the twin is total; an empty DER gives BEGIN ++ END, which `decode_chain` refuses) | **Proved** |
+| `decode_chain` computes the twin | `pub fn decode_chain(text: &[u8]) -> Option<Vec<Vec<u8>>> ensures { result ≡ specs.decode_chain text.now }`, `#[total]`, no `requires` | **Proved** |
+| Exactness | `decode_chain-exact : (t : List ℕ) (ds : List (List ℕ)) → AllBytes ds → (decode_chain t ≡ Some ds) ↔ ((filled ds ≡ true) × (encode_chain ds ≡ t))` (`pem/lemmas/Exact.antt`) | **Proved** |
+| Exactness, plain words | `decode_chain-exact-plain : … → (decode_chain t ≡ Some ds) ↔ ((ds ≢ []) × ((i : ℕ) (d : List ℕ) → get_elem? ds i ≡ Some d → d ≢ []) × (encode_chain ds ≡ t))` | **Proved** |
+| Twin KATs | 28 theorems by `refl` (`pem/lemmas/Kats.antt`) | **Proved** |
+
+`encode_chain [] = []`, `encode_chain (d ∷ ds) = encode_cert d ++ encode_chain ds` (the brief's
+`concat (map encode_cert ds)`); `AllBytes ds` is `Bytes` of each DER.
+
+How the proof goes: the code mirrors the twin (a column counter for `wrap`, the same fuel for
+`parse_f`, re-encoding and a byte comparison for `accept`), each loop with a "done so far, twin
+on the rest" invariant. Exactness: base64 has no `-` and no LF (`clean-encode_std`), so the
+lenient reader reads back exactly what the encoder wrote (`body-wrap`, `parse-chain`, with
+`decode_std-encode_std` from `jose_b64`), and acceptance means the text equals the encoding
+(`same-true`).
+
+### Planted bugs (base64 and PEM)
+
+Each was applied in place under the marker `PLANTING` (`tests/mutations_b64.py NAME`), checked
+with the crate's trial (`tools/b run //b64:jose_b64.dev` or `//pem:jose_pem.dev`), and reverted
+with `git checkout -- b64 pem`. None was caught by neither.
+
+| Bug | Where | Caught by |
+|---|---|---|
+| **Mandatory (M5)** non-canonical base64url accepted: unused bits ignored in a final group of 2 or 3 characters (`QR` read as `QQ`), url form only | `b64/src/lib.rt` `take2`, `take3` | proof (`take2` and `take3` goal `returns`) |
+| `=` accepted at the end of url form (one trailing `=` dropped) | `b64/src/lib.rt` `decode_url` | proof (`decode_url` goal `loop-n-init`) |
+| `+` accepted in url form | `b64/src/lib.rt` `val` | proof (`val` goal `returns-clause-equal`) |
+| twin alphabet entry changed: 62 in the standard alphabet is `,` (44), in the twin's `sym` and `val` and, consistently, in the code (so every contract and the exactness theorems still hold) | `b64/specs/Rfc4648.antt`, `b64/src/lib.rt` | KATs only (`kat-enc-std-fbff`, `kat-dec-std-fbff`, `kat-accept-std-Zm_plus_v`) |
+| twin: the unused-bits rule dropped for a final group of two characters, the code following it | `b64/specs/Rfc4648.antt` `bytes2`, `b64/src/lib.rt` `take2` | exactness proof (`inv2-at` no longer type-checks: `encode_url-decode_url` is false for `QR`) and KATs (`refuse-url-QR`, `refuse-url-Zh`, `refuse-std-Zh_eq_eq`, `refuse-std-QR_eq_eq`) |
+| PEM CRLF accepted: CRs removed before reading | `pem/src/lib.rt` `decode_chain` | proof (`decode_chain` goals `returns-in-None`, `returns-then-not-filled`, `returns`) |
+| PEM lines of 65 characters (a final line of 65 included) written and accepted | `pem/src/lib.rt` `push_lines` | proof (`push_lines` goal `loop-c-preserved`) |
+| PEM: the comparison with the re-encoding skipped (whatever the lenient reader reads is accepted) | `pem/src/lib.rt` `decode_chain` | proof (`decode_chain` goal `returns`) |
+| PEM twin: `accept` without the comparison, the code following it | `pem/specs/Rfc7468.antt` `accept`, `pem/src/lib.rt` | exactness proof (`accept-cond`, `decode-encode`) and KATs (8 refusals, such as `refuse-blank-between`) |
