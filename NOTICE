@@ -15,6 +15,13 @@ Rattle
 
 Ported files are listed one by one in SOURCES.md and docs/PORTING.md.
 
+RFC 9964 code components (test data and known answers)
+  Copyright (c) 2026 IETF Trust and the persons identified as the document authors. All rights
+  reserved. Revised BSD License (IETF Trust Legal Provisions §4.e), with its conditions and
+  disclaimer: testdata/rfc9964/LICENSE.md. It covers testdata/rfc9964/ml-dsa-{44,65,87}.json
+  (RFC 9964 Appendix A.1, Figures 3-5) and the ML-DSA-65 public key and signature carried in 19
+  known answers of jws/lemmas/Kats.antt (listed there); testdata/SOURCES.md records them.
+
 Standards
   The twins and docs cite RFC 4648, RFC 7468, RFC 8259, RFC 3629, RFC 7515, RFC 7517, RFC 7638,
   RFC 9964 and RFC 8555 (Copyright (c) IETF Trust and the persons identified as the document
