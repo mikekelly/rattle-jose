@@ -6,4 +6,8 @@ from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
 from native.List use drop_of_length-le, elements, lengths
 from std.List use append-nil, append_assoc
 
-pub ruleset default_tactic = (auto, append-nil, append_assoc, drop_next, drop_of_length-le, lengths)
+pub mod Steps
+from Rattle.jose_json.crate.proofs.Steps use chars-fail, chars-next, chars-quote, chars-spent, same-length
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc, drop_next, drop_of_length-le, lengths,
+    same-length, chars-quote, chars-spent, chars-fail, chars-next)

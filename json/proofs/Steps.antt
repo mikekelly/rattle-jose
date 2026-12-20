@@ -1,0 +1,50 @@
+-- Facts about the twin's readers, one step at a time, in the form in which the code's goals
+-- need them.
+
+from Rattle.jose_json.specs.Rfc8259 use char, chars, close, same
+use Rattle.jose_json.specs.Code as code
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, length, true, ℕ, ◌&&◌, ◌++◌, ◌-◌, ◌∷◌,
+    ◌≡◌, ◌≢◌, refl
+from std.Path use ap, sym, ◌∙◌
+
+-- ---- same
+
+pub same-length : (a b : List ℕ) → length a ≢ length b → same a b ≡ false
+same-length [] [] ne = absurd (ne refl)
+same-length [] (y ∷ ys) ne = refl
+same-length (x ∷ xs) [] ne = refl
+same-length (x ∷ xs) (y ∷ ys) ne = grind (same-length xs ys (λ e. ne (ap suc e)))
+
+-- ---- chars
+
+pub chars-quote : (n : ℕ) (out rest : List ℕ) → chars n out (34 ∷ rest) ≡ close out rest
+chars-quote zero out rest = refl
+chars-quote (suc n) out rest = refl
+
+pub chars-spent : (n : ℕ) (out rest : List ℕ) (c : ℕ) → n ≡ 0 → c ≢ 34 → chars n out (c ∷ rest) ≡ None
+chars-spent zero out rest c e ne = grind
+chars-spent (suc n) out rest c e ne = absurd omega
+
+chars-into-none : (m : ℕ) (out : List ℕ) (o : Option (List ℕ × List ℕ)) → code.into out o ≡ None
+  → elim o [ None ↦ None | Some p ↦ chars m (out ++ p.0) p.1 ] ≡ None
+chars-into-none m out None h = refl
+chars-into-none m out (Some p) h = cc h
+
+chars-into-some : (m : ℕ) (out out' rest' : List ℕ) (o : Option (List ℕ × List ℕ))
+  → code.into out o ≡ Some (out', rest')
+  → elim o [ None ↦ None | Some p ↦ chars m (out ++ p.0) p.1 ] ≡ chars m out' rest'
+chars-into-some m out out' rest' None h = cc h
+chars-into-some m out out' rest' (Some p) h = cc h
+
+pub chars-fail : (n : ℕ) (out rest : List ℕ) (c : ℕ) → c ≢ 34 → code.into out (char c rest) ≡ None
+  → chars n out (c ∷ rest) ≡ None
+chars-fail zero out rest c ne h = grind
+chars-fail (suc m) out rest c ne h = grind (chars-into-none m out (char c rest) h)
+
+pub chars-next : (n : ℕ) (out rest out' rest' : List ℕ) (c : ℕ) → n ≢ 0 → c ≢ 34
+  → code.into out (char c rest) ≡ Some (out', rest')
+  → chars n out (c ∷ rest) ≡ chars (n - 1) out' rest'
+chars-next zero out rest out' rest' c nz ne h = absurd (nz refl)
+chars-next (suc m) out rest out' rest' c nz ne h = grind (chars-into-some m out out' rest' (char c rest) h)
