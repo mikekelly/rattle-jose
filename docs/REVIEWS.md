@@ -70,3 +70,13 @@ docs/HANDOFF.md.
 | 15 | Interop and proposals appropriate | Noted; C-CR1 and C-CR2 await the orchestrator's ruling. |
 
 **Not re-reviewed:** the fixes have no second Astra pass unless HANDOFF records one.
+
+## CR-7: the orchestrator approves C-CR1–C-CR4 (rattle-http `757b1c9`)
+
+C-CR1 (`JwsError::LogFull` → `500 serverInternal`, in INTERFACES "C's result"), C-CR2 (ACME.md row
+10 names the key-form refusal), C-CR3 (deviation D-J1 for the closed JOSE member sets; PROFILE now
+has 27 identifiers) and C-CR4 (ACME.md row 4: the protected header and nonce are identified
+exactly when the body is a document of the bounded JSON subset with a `protected` string, …) are
+approved as built. C's code implements each as proposed; no change was needed. This settles C-R2
+finding 3 and finding 10. C-R3, the narrow re-review on rattle-jose `cae79a7` and rattle-sha2
+`sha256` `cd39a31`, is run by the orchestrator.
