@@ -47,11 +47,15 @@ def answers(lines):
     return out
 
 
-def has(line):
-    """Whether the driver knows the command of this well-formed request (a command that it does
-    not know is malformed: exit status 2, no answer)."""
-    status, out = run([line])
-    return status == 0 and len(out) == 1
+def require(*lines):
+    """Every command of a conformance test is mandatory: each request must get exactly one
+    answer with exit status 0. A missing command (exit 2, no answer) or any other driver failure
+    is fatal: the test stops with exit status 1 and says which, and never counts it as skipped."""
+    for line in lines:
+        status, out = run([line])
+        if status != 0 or len(out) != 1:
+            raise SystemExit("FATAL: the driver does not answer `%s` (exit %d, %d answers): a mandatory "
+                             "command is missing or failed" % (line.split(" ")[0], status, len(out)))
 
 
 # ---- base64url
@@ -108,13 +112,18 @@ def jwk(pub, members=None):
 
 
 def header(nonce=b"nonce-1", url=b"https://ca.test/acme/new-account", pub=None, kid=None,
-           alg=None, extra=(), order=None, drop=(), ws=b""):
-    """Protected header JSON bytes: alg, nonce, url, then jwk (when pub) and/or kid. `alg` is a
-    raw JSON value (default the string ML-DSA-65); `extra` adds raw members; `order` permutes
-    the member names; `drop` removes members by name."""
+           alg=None, extra=(), order=None, drop=(), ws=b"", jwk_json=None):
+    """Protected header JSON bytes: alg, nonce, url, then jwk and/or kid. The jwk is `jwk(pub)`
+    for raw public-key bytes `pub` (always encoded, whatever its first byte), or the serialized
+    JSON `jwk_json` used as it is; never both. `alg` is a raw JSON value (default the string
+    ML-DSA-65); `extra` adds raw members; `order` permutes the member names; `drop` removes
+    members by name."""
+    assert pub is None or jwk_json is None
     m = [(b"alg", jstr(ALG) if alg is None else alg), (b"nonce", jstr(nonce)), (b"url", jstr(url))]
     if pub is not None:
-        m.append((b"jwk", pub if isinstance(pub, (bytes, bytearray)) and pub[:1] == b"{" else jwk(pub)))
+        m.append((b"jwk", jwk(pub)))
+    if jwk_json is not None:
+        m.append((b"jwk", jwk_json))
     if kid is not None:
         m.append((b"kid", jstr(kid)))
     m += list(extra)

@@ -6,11 +6,13 @@
    `false`. P ‖ "." ‖ Q is checked to be the RFC's `raw_to_be_signed`, independently.
 2. Through `jwsverify` (jose_jws::verify_jws), as a flattened JSON body built from the compact
    form: refused as `malformed`, since its header has no `nonce` or `url` (MODE `kid`, the
-   lookup knowing the RFC's kid with the RFC's key). Skipped with a note while the driver does
-   not answer `jwsverify`.
+   lookup knowing the RFC's kid with the RFC's key).
+
+Both commands are mandatory: if the driver does not answer them, the test fails (no skips), and
+it fails unless it completed exactly the expected number of checks.
 
 Run: python3 -I tests/rfc9964.py. JOSECLI=path overrides bazel-bin/cli/josecli. Exits 0 only if
-every check that ran passes.
+every expected check ran and passed.
 """
 
 import base64
@@ -24,6 +26,10 @@ ROOT = os.path.dirname(HERE)
 DRIVER = os.environ.get("JOSECLI") or os.path.join(ROOT, "bazel-bin", "cli", "josecli")
 failures = []
 counts = {"checks": 0}
+
+
+# The checks before part 1: sizes, P.Q against raw_to_be_signed, the header.
+EXPECTED_BEFORE = 3
 
 
 def check(cond, what):
@@ -42,14 +48,16 @@ def hx(b):
 
 
 def run(lines):
+    """Answers, one per request. Every command here is mandatory: a driver that refuses the
+    batch (exit 2: unknown command or malformed request) or fails in any other way is fatal."""
     data = "".join(l + "\n" for l in lines).encode()
     p = subprocess.run([DRIVER], input=data, capture_output=True)
-    if p.returncode == 2 and p.stdout == b"":
-        return None
     if p.returncode != 0:
-        raise SystemExit("driver exited %d: %s" % (p.returncode, p.stderr.decode(errors="replace")[:500]))
+        raise SystemExit("FATAL: the driver exited %d on `%s …` (a mandatory command missing or refused): %s"
+                         % (p.returncode, lines[0].split(" ")[0], p.stderr.decode(errors="replace")[:500]))
     out = p.stdout.decode().split("\n")
-    assert out[-1] == "" and len(out) == len(lines) + 1
+    if out[-1] != "" or len(out) != len(lines) + 1:
+        raise SystemExit("FATAL: %d requests but %d answers" % (len(lines), len(out) - 1))
     return out[:-1]
 
 
@@ -82,20 +90,19 @@ def main():
     ]
     reqs = ["i1verifyjws %s %s %s %s" % (k.hex(), hx(p.encode()), hx(q.encode()), s.hex()) for _, k, p, q, s, _ in cases]
     out = run(reqs)
-    if out is None:
-        print("note: the driver does not answer `i1verifyjws` yet; part 1 skipped")
-    else:
-        for (what, *_, want), o in zip(cases, out):
-            check(o == want, "i1verifyjws, %s: %s" % (what, want))
+    for (what, *_, want), o in zip(cases, out):
+        check(o == want, "i1verifyjws, %s: %s" % (what, want))
 
     body = json.dumps({"protected": P, "payload": Q, "signature": S}, separators=(",", ":")).encode()
     kid = fig["jwk"]["kid"].encode()
     out = run(["jwsverify 0 %s %s kid %s %s" % (body.hex(), b"https://example.test/acme".hex(), kid.hex(), pk.hex())])
-    if out is None or out[0].startswith("stub"):
-        print("note: the driver does not answer `jwsverify` yet; part 2 skipped")
-    else:
-        check(out[0] == "malformed 0", "jwsverify refuses the RFC's JWS as malformed (no nonce, no url), log unchanged: %s" % out[0])
-    print("%d checks, %d failure(s)" % (counts["checks"], len(failures)))
+    check(out[0] == "malformed 0", "jwsverify refuses the RFC's JWS as malformed (no nonce, no url), log unchanged: %s" % out[0])
+    # Every section must have run: the checks before part 1, part 1's, and part 2's one.
+    want = EXPECTED_BEFORE + len(cases) + 1
+    if counts["checks"] != want:
+        failures.append("ran %d checks, expected %d" % (counts["checks"], want))
+        print("FAIL ran %d checks, expected %d" % (counts["checks"], want))
+    print("%d checks (expected %d), %d failure(s)" % (counts["checks"], want, len(failures)))
     return 1 if failures else 0
 
 

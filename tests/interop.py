@@ -15,9 +15,18 @@ ML-DSA: `openssl pkeyutl -rawin`).
     key as the account's) must answer ok with the header's values, and `i1verifyjws` (the I1
     wrapper on P, Q, S) true. One changed message per signature must fail.
 
-Several keys and payloads, the empty payload (POST-as-GET) included. Files only in a private
-temporary directory. Commands that the driver does not have yet are skipped, and the summary
-says which.
+(c) jwssign → jwsverify, the round trip on the driver (the executable check of
+    sign/lemmas/RoundTrip.antt): each `jwssign` body, unchanged, goes to `jwsverify` with the
+    route and lookup of its form (MODE jwk with no account for a jwk header; MODE kid with the
+    account KID → `jwskey`'s key for a kid header), at FILL 0 and 255; the answer must be
+    exactly `ok` with the key or kid, nonce, url and payload that were signed, ENTRY FILL and
+    LOGLEN FILL + 1. The same body in the other MODE must be `wrongform`, and with another
+    expected url `wrongurl`.
+
+Three driver keys and three OpenSSL keys; payloads of 0 (POST-as-GET), 2 (`{}`), 59, 1,000 and
+12,288 bytes; both jwk and kid forms for each key and payload. Files only in a private temporary
+directory. Every command is mandatory: a missing one, or any driver failure, stops the test with
+a failure (no skips), and each section must complete its expected number of checks.
 """
 
 import base64
@@ -62,75 +71,75 @@ def changed(msg):
 
 def main():
     tmp = J.private_dir()
-    skipped = []
+    J.require("jwskey 0a01", "jwssignraw 0a01 0b01 61 62", "jwssign 0a01 0b01 %s %s jwk -" % (hx(b"n"), hx(URL)),
+              J.verify_line(0, b"{}", URL, "jwk", None, None),
+              "i1verifyjws %s 61 62 %s" % (hx(b"\0" * J.PUB_LEN), hx(b"\0" * J.SIG_LEN)))
+    section = {}
 
-    # ---- (a) josecli → OpenSSL
+    def sec(name, cond, what):
+        section[name] = section.get(name, 0) + 1
+        check(cond, what)
+
     names = ["0a01", "0a02", "0a03"]
-    if J.has("jwskey 0a01"):
-        pubs = {n: bytes.fromhex(a) for n, a in zip(names, J.answers(["jwskey " + n for n in names]))}
-        for n in names:
-            check(len(pubs[n]) == J.PUB_LEN, "jwskey %s: %d bytes" % (n, len(pubs[n])))
-        check(len(set(pubs.values())) == len(names), "jwskey: distinct names give distinct keys")
-        have_sign = J.has("jwssign 0a01 0b01 %s %s jwk -" % (hx(b"n"), hx(URL)))
-        have_raw = J.has("jwssignraw 0a01 0b01 61 62")
-        if have_sign:
-            lines, wants = [], []
-            for i, n in enumerate(names):
-                for j, pl in enumerate(payloads()):
-                    form = "jwk" if (i + j) % 2 == 0 else "kid:" + KID.hex()
-                    nonce = b"nonce-%d-%d" % (i, j)
-                    lines.append("jwssign %s 0c%02x%02x %s %s %s %s" % (n, i, j, hx(nonce), hx(URL), form, hx(pl)))
-                    wants.append((n, form, nonce, pl))
-            for (n, form, nonce, pl), a in zip(wants, J.answers(lines)):
-                label = "jwssign %s %s payload %d bytes" % (n, form, len(pl))
-                if a in ("refused", "logfull", "signerror"):
-                    check(False, "%s: answered %s" % (label, a))
-                    continue
-                body = bytes.fromhex(a)
-                env = json.loads(body)
-                check(sorted(env) == ["payload", "protected", "signature"], "%s: envelope members %s" % (label, sorted(env)))
-                P, Q, S = env["protected"], env["payload"], env["signature"]
-                h = json.loads(unb64u(P))
-                keys = sorted(h)
-                check(h.get("alg") == J.ALG and h.get("nonce") == nonce.decode() and h.get("url") == URL.decode(),
-                      "%s: header %r" % (label, {k: h[k] for k in h if k != "jwk"}))
-                if form == "jwk":
-                    check(keys == ["alg", "jwk", "nonce", "url"], "%s: header members %s" % (label, keys))
-                    k = h.get("jwk", {})
-                    check(sorted(k) == ["alg", "kty", "pub"] and k.get("kty") == "AKP" and k.get("alg") == J.ALG
-                          and unb64u(k.get("pub", "")) == pubs[n], "%s: the jwk is not jwskey's AKP key" % label)
-                else:
-                    check(keys == ["alg", "kid", "nonce", "url"] and h.get("kid") == KID.decode(), "%s: header %s" % (label, keys))
-                check(unb64u(Q) == pl, "%s: payload" % label)
-                sig = unb64u(S)
-                check(len(sig) == J.SIG_LEN, "%s: signature of %d bytes" % (label, len(sig)))
-                msg = (P + "." + Q).encode("ascii")
-                check(J.openssl_verify(tmp.name, pubs[n], msg, sig), "%s: OpenSSL refuses the signature over P.Q" % label)
-                check(not J.openssl_verify(tmp.name, pubs[n], changed(msg), sig), "%s: OpenSSL accepts a changed P.Q" % label)
-                counts["signatures"] += 1
+    pls = payloads()
+    forms = ["jwk", "kid:" + KID.hex()]
+    pubs = {n: bytes.fromhex(a) for n, a in zip(names, J.answers(["jwskey " + n for n in names]))}
+    for n in names:
+        sec("keys", len(pubs[n]) == J.PUB_LEN, "jwskey %s: %d bytes" % (n, len(pubs[n])))
+    sec("keys", len(set(pubs.values())) == len(names), "jwskey: distinct names give distinct keys")
+
+    # ---- (a) josecli → OpenSSL, through jwssign
+    lines, wants = [], []
+    for i, n in enumerate(names):
+        for j, pl in enumerate(pls):
+            for f, form in enumerate(forms):
+                nonce = b"nonce-%d-%d-%d" % (i, j, f)
+                lines.append("jwssign %s 0c%02x%02x%02x %s %s %s %s" % (n, i, j, f, hx(nonce), hx(URL), form, hx(pl)))
+                wants.append((n, form, nonce, pl))
+    bodies = []
+    for (n, form, nonce, pl), a in zip(wants, J.answers(lines)):
+        label = "jwssign %s %s payload %d bytes" % (n, form[:3], len(pl))
+        if a in ("refused", "logfull", "signerror"):
+            sec("a", False, "%s: answered %s" % (label, a))
+            continue
+        body = bytes.fromhex(a)
+        bodies.append((n, form, nonce, pl, body))
+        env = json.loads(body)
+        sec("a", sorted(env) == ["payload", "protected", "signature"], "%s: envelope members %s" % (label, sorted(env)))
+        P, Q, S = env["protected"], env["payload"], env["signature"]
+        h = json.loads(unb64u(P))
+        sec("a", h.get("alg") == J.ALG and h.get("nonce") == nonce.decode() and h.get("url") == URL.decode(),
+            "%s: header %r" % (label, {k: h[k] for k in h if k != "jwk"}))
+        if form == "jwk":
+            k = h.get("jwk", {})
+            sec("a", sorted(h) == ["alg", "jwk", "nonce", "url"] and sorted(k) == ["alg", "kty", "pub"]
+                and k.get("kty") == "AKP" and k.get("alg") == J.ALG and unb64u(k.get("pub", "")) == pubs[n],
+                "%s: the header or its jwk is not jwskey's AKP key" % label)
         else:
-            skipped.append("(a) jwssign")
-        if have_raw:
-            for n in names:
-                key = J.DriverKey(n)
-                for pl in payloads():
-                    p, q = b64u(header(pub=pubs[n], url=URL)), b64u(pl)
-                    sig = key.sign_pq(p, q)
-                    check(J.openssl_verify(tmp.name, pubs[n], p + b"." + q, sig), "jwssignraw %s: OpenSSL refuses" % n)
-                    check(not J.openssl_verify(tmp.name, pubs[n], changed(p + b"." + q), sig), "jwssignraw %s: OpenSSL accepts a changed P.Q" % n)
-                    counts["signatures"] += 1
-        else:
-            skipped.append("(a) jwssignraw")
-    else:
-        skipped.append("(a) jwskey, jwssign, jwssignraw")
+            sec("a", sorted(h) == ["alg", "kid", "nonce", "url"] and h.get("kid") == KID.decode(), "%s: header %s" % (label, sorted(h)))
+        sec("a", unb64u(Q) == pl, "%s: payload" % label)
+        sig = unb64u(S)
+        sec("a", len(sig) == J.SIG_LEN, "%s: signature of %d bytes" % (label, len(sig)))
+        msg = (P + "." + Q).encode("ascii")
+        sec("a", J.openssl_verify(tmp.name, pubs[n], msg, sig), "%s: OpenSSL refuses the signature over P.Q" % label)
+        sec("a", not J.openssl_verify(tmp.name, pubs[n], changed(msg), sig), "%s: OpenSSL accepts a changed P.Q" % label)
+        counts["signatures"] += 1
+
+    # ---- (a) josecli → OpenSSL, through jwssignraw on P.Q built here
+    for n in names:
+        key = J.DriverKey(n)
+        for pl in pls:
+            p, q = b64u(header(pub=pubs[n], url=URL)), b64u(pl)
+            sig = key.sign_pq(p, q)
+            sec("a-raw", J.openssl_verify(tmp.name, pubs[n], p + b"." + q, sig), "jwssignraw %s: OpenSSL refuses" % n)
+            sec("a-raw", not J.openssl_verify(tmp.name, pubs[n], changed(p + b"." + q), sig), "jwssignraw %s: OpenSSL accepts a changed P.Q" % n)
+            counts["signatures"] += 1
 
     # ---- (b) OpenSSL → josecli
-    have_verify = J.has(J.verify_line(0, b"{}", URL, "jwk", None, None))
-    have_i1 = J.has("i1verifyjws %s 61 62 %s" % (hx(b"\0" * J.PUB_LEN), hx(b"\0" * J.SIG_LEN)))
     vlines, vwant, ilines, iwant = [], [], [], []
     for i in range(3):
         key = J.OpenSSLKey(tmp.name, "o%d" % i)
-        for j, pl in enumerate(payloads()):
+        for j, pl in enumerate(pls):
             nonce = b"o-nonce-%d-%d" % (i, j)
             for mode in ("jwk", "kid"):
                 h = header(nonce=nonce, url=URL, pub=key.pub) if mode == "jwk" else header(nonce=nonce, url=URL, kid=KID)
@@ -140,29 +149,43 @@ def main():
                 bad = key.sign_pq(p, b64u(changed(pl) if pl else b"x"))   # a signature over another message
                 body, badbody = envelope(p, q, b64u(sig)), envelope(p, q, b64u(bad))
                 head = "ok jwk %s" % hx(key.pub) if mode == "jwk" else "ok kid %s" % hx(KID)
-                vlines.append(J.verify_line(0, body, URL, mode, KID if mode == "kid" else None, key.pub if mode == "kid" else None))
-                vwant.append("%s %s %s %s 0 1" % (head, hx(nonce), hx(URL), hx(pl)))
-                vlines.append(J.verify_line(0, badbody, URL, mode, KID if mode == "kid" else None, key.pub if mode == "kid" else None))
-                vwant.append("badsig 1")
+                kid, pk = (KID, key.pub) if mode == "kid" else (None, None)
+                vlines += [J.verify_line(0, body, URL, mode, kid, pk), J.verify_line(0, badbody, URL, mode, kid, pk)]
+                vwant += ["%s %s %s %s 0 1" % (head, hx(nonce), hx(URL), hx(pl)), "badsig 1"]
                 ilines += ["i1verifyjws %s %s %s %s" % (hx(key.pub), hx(p), hx(q), hx(sig)),
                            "i1verifyjws %s %s %s %s" % (hx(key.pub), hx(p), hx(q), hx(bad)),
                            "i1verifyjws %s %s %s %s" % (hx(key.pub), hx(changed(p)), hx(q), hx(sig))]
                 iwant += ["true", "false", "false"]
-    if have_verify:
-        for line, w, g in zip(vlines, vwant, J.answers(vlines)):
-            check(g == w, "jwsverify on an OpenSSL signature: want %s, got %s" % (w[:80], g[:80]))
-    else:
-        skipped.append("(b) jwsverify (%d requests)" % len(vlines))
-    if have_i1:
-        for line, w, g in zip(ilines, iwant, J.answers(ilines)):
-            check(g == w, "i1verifyjws on an OpenSSL signature: want %s, got %s (%s)" % (w, g, line[:60]))
-    else:
-        skipped.append("(b) i1verifyjws (%d requests)" % len(ilines))
+    for line, w, g in zip(vlines, vwant, J.answers(vlines)):
+        sec("b-jwsverify", g == w, "jwsverify on an OpenSSL signature: want %s, got %s" % (w[:80], g[:80]))
+    for line, w, g in zip(ilines, iwant, J.answers(ilines)):
+        sec("b-i1verifyjws", g == w, "i1verifyjws on an OpenSSL signature: want %s, got %s (%s)" % (w, g, line[:60]))
 
-    if skipped:
-        print("SKIPPED, not in the driver yet: " + "; ".join(skipped))
-    print("interop: %d signatures across OpenSSL and josecli, %d checks, %d failures%s"
-          % (counts["signatures"], counts["checks"], len(failures), " (PARTIAL: see SKIPPED)" if skipped else ""))
+    # ---- (c) jwssign → jwsverify, the body unchanged
+    rlines, rwant = [], []
+    for n, form, nonce, pl, body in bodies:
+        if form == "jwk":
+            mode, kid, pk, head = "jwk", None, None, "ok jwk %s" % hx(pubs[n])
+            other = J.verify_line(0, body, URL, "kid", KID, pubs[n])
+        else:
+            mode, kid, pk, head = "kid", KID, pubs[n], "ok kid %s" % hx(KID)
+            other = J.verify_line(0, body, URL, "jwk", None, None)
+        for fill in (0, 255):
+            rlines.append(J.verify_line(fill, body, URL, mode, kid, pk))
+            rwant.append("%s %s %s %s %d %d" % (head, hx(nonce), hx(URL), hx(pl), fill, fill + 1))
+        rlines += [other, J.verify_line(0, body, URL + b"/", mode, kid, pk)]
+        rwant += ["wrongform 0", "wrongurl 0"]
+    for line, w, g in zip(rlines, rwant, J.answers(rlines)):
+        sec("c", g == w, "round trip jwssign → jwsverify: want %s, got %s" % (w[:100], g[:100]))
+
+    n_sign = len(names) * len(pls) * len(forms)
+    want = {"keys": len(names) + 1, "a": 7 * n_sign, "a-raw": 2 * len(names) * len(pls),
+            "b-jwsverify": 3 * len(pls) * 2 * 2, "b-i1verifyjws": 3 * len(pls) * 2 * 3, "c": 4 * n_sign}
+    for name, n in want.items():
+        check(section.get(name, 0) == n, "section %s completed %d checks, expected %d" % (name, section.get(name, 0), n))
+    print("sections: " + ", ".join("%s %d/%d" % (k, section.get(k, 0), want[k]) for k in want))
+    print("interop: %d signatures across OpenSSL and josecli, %d round trips, %d checks, %d failures"
+          % (counts["signatures"], len(bodies), counts["checks"], len(failures)))
     tmp.cleanup()
     sys.exit(1 if failures else 0)
 

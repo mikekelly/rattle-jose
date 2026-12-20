@@ -1,27 +1,30 @@
 """JWS conformance of the driver's `jwsverify` and `jwsnonce` (jose_jws), against the refusal
 order of docs/PLAN.md §3.4 and tasks/WAVE2.md.
 
-    python3 -I tests/jws.py [SEED]     # the binary: bazel-bin/cli/josecli, or $JOSECLI; SEED of the mutants, default 1
+    python3 -I tests/jws.py [SEED]     # the binary: bazel-bin/cli/josecli, or $JOSECLI;
+                                       # SEED of the random mutants, default 1
 
 Envelopes and headers are written here as JSON text (so that duplicates, member order, escapes
-and whitespace are the test's), and signed over P ‖ '.' ‖ Q: by the driver's fixture account key
-through `jwssignraw` when the driver has it, else by an OpenSSL ML-DSA-65 key (OpenSSL 3.5).
-A second key is always OpenSSL's. Each case has the row that the test's author expects; a
-reference written here from the documents (tests/jwslib.py: its own JSON subset parser, base64url
-by Python, signatures checked by OpenSSL) computes the whole expected answer, and must agree
-with the author's row. The driver must then give exactly that answer, for `jwsverify` and for
-`jwsnonce`. Covered: every refusal row; every adjacent pair of rows (the earlier wins); both
-sides of each bound (body 32,768, protected 4,096 bytes / 5,462 characters, payload 12,288 bytes,
-signature 3,309 bytes, pub 1,952 bytes, url 256 bytes, FILL 255/256); duplicates literal and
-after unescaping; jwk+kid and neither; priv, b64, crit, typ, header, signatures; alg absent,
-null, other strings; wrong urls; jwk/kid in each MODE; unknown kid; POST-as-GET against `{}`;
-escaped base64url characters; the re-serialization check (whitespace and member order); one-bit
-changes of the signature. Every case runs again at FILL 256, where everything that passes rows
-1-7 must be `logfull` and an earlier refusal must keep its row, with the log unchanged.
+and whitespace are the test's), and signed over P ‖ '.' ‖ Q by the driver's fixture account key
+through `jwssignraw`; a second key is OpenSSL's ML-DSA-65 (OpenSSL 3.5). Each written case has
+the row that the test's author expects; a reference written here from the documents
+(tests/jwslib.py: its own JSON subset parser, base64url by Python, signatures checked by
+OpenSSL) computes the whole expected answer, and must agree with the author's row. The driver
+must then give exactly that answer, for `jwsverify` and for `jwsnonce`. Covered: every refusal
+row; every adjacent pair of rows (the earlier wins); both sides of each bound (body 32,768,
+protected 4,096 bytes / 5,462 characters, payload 12,288 bytes, signature 3,309 bytes, pub
+1,952 bytes, url 256 bytes, FILL 255/256); duplicates literal and after unescaping; jwk+kid and
+neither; priv, b64, crit, typ, header, signatures; alg absent, null, other strings; wrong urls;
+jwk/kid in each MODE; unknown kid; POST-as-GET against `{}`; escaped base64url characters; the
+re-serialization check (whitespace and member order); one-bit changes of the signature. Every
+written case not already at FILL 256 runs again at FILL 256, where everything that passes rows
+1-7 must be `logfull` and an earlier refusal must keep its row, with the log unchanged. Then 600
+random mutants (300 of bodies, 300 of re-signed headers), at their own FILL only. `jwsnonce` is
+checked on every case's body (written, repeated and mutant).
 
-The JSON subset parser of the reference is also checked against the driver's `json` command on
-every body and header. Commands that the driver does not have yet are skipped, and the summary
-says which.
+The reference's JSON subset parser is also checked against the driver's `json` command on every
+body and header. Every command is mandatory: a missing one, or any driver failure, stops the
+test with a failure (no skips), and each section must complete its expected number of checks.
 """
 
 import os
@@ -36,6 +39,8 @@ URL = b"https://ca.test/acme/new-account"
 KID = b"https://ca.test/acme/acct/1"
 PAYLOAD = b'{"termsOfServiceAgreed":true}'
 MUTANTS = 300
+SEED = int(sys.argv[1]) if len(sys.argv) > 1 else 1
+section = {"reference": 0, "json": 0, "jwsverify": 0, "jwsnonce": 0}
 
 failures = []
 counts = {"cases": 0, "checks": 0, "requests": 0}
@@ -57,11 +62,11 @@ class Case:
 
 def main():
     tmp = J.private_dir()
-    driver_keys = J.has("jwskey 0a01") and J.has("jwssignraw 0a01 0b01 61 62")
-    k1 = J.DriverKey("0a01") if driver_keys else J.OpenSSLKey(tmp.name, "k1")
+    # Every command is mandatory: a missing one stops the test (no skips).
+    J.require("jwskey 0a01", "jwssignraw 0a01 0b01 61 62", "json 7b7d", "jwsnonce 7b7d",
+              J.verify_line(0, b"{}", URL, "jwk", None, None))
+    k1 = J.DriverKey("0a01")
     k2 = J.OpenSSLKey(tmp.name, "k2")
-    print("signing key: %s" % ("the driver's account key 0a01 (jwssignraw)" if driver_keys
-                               else "OpenSSL ML-DSA-65 (jwssignraw not in the driver yet)"))
     cases = []
 
     def add(label, want, body, **kw):
@@ -89,7 +94,7 @@ def main():
     add("ok, jwk", "ok", base)
     add("ok, kid", "ok", jws(HK), mode="kid", kid=KID, pk=k1.pub)
     add("ok, jwk, the key's member order pub, alg, kty", "ok",
-        jws(header(pub=jwk(k1.pub, [(b"pub", jstr(b64u(k1.pub))), (b"alg", jstr(J.ALG)), (b"kty", jstr("AKP"))]))))
+        jws(header(jwk_json=jwk(k1.pub, [(b"pub", jstr(b64u(k1.pub))), (b"alg", jstr(J.ALG)), (b"kty", jstr("AKP"))]))))
     add("ok, empty nonce", "ok", jws(header(nonce=b"", pub=k1.pub)))
     add("ok, alg written with an escape (ML\\u002dDSA-65)", "ok", jws(header(pub=k1.pub, alg=b'"ML\\u002dDSA-65"')))
     add("ok, header with whitespace, signed over those bytes", "ok", jws(header(pub=k1.pub, ws=b" \n")))
@@ -158,7 +163,7 @@ def main():
                       ("with a duplicate alg", header(pub=k1.pub, extra=[(b"alg", jstr(J.ALG))])),
                       ("with a duplicate url after unescaping (\\u0075rl)", header(pub=k1.pub, extra=[(b'"\\u0075rl"', jstr(URL))])),
                       ("with a duplicate nonce", header(pub=k1.pub, extra=[(b"nonce", jstr("n2"))])),
-                      ("with a duplicate member inside jwk", header(pub=jwk(k1.pub) [:-1] + b',"kty":"AKP"}')),
+                      ("with a duplicate member inside jwk", header(jwk_json=jwk(k1.pub)[:-1] + b',"kty":"AKP"}')),
                       ("with trailing garbage", H + b"x")):
         add("header %s" % label, "unreadable", jws(hb))
     add("envelope with a duplicate payload", "unreadable", envelope(P, Q, S0, extra=[(b"payload", jstr(Q))]))
@@ -273,10 +278,10 @@ def main():
     add("rows 1+2: body of 32,769 bytes and alg ES256", "unreadable", b"{" + b" " * (J.MAX_BODY + 1 - len(big_bad)) + big_bad[1:])
     add("rows 1+2: duplicate in the header and alg ES256", "unreadable", jws(header(pub=k1.pub, alg=jstr("ES256"), extra=[(b"url", jstr(URL))])))
     add("rows 2+3: alg ES256 and a jwk with priv", "badalg", jws(header(alg=jstr("ES256"), extra=[(b"jwk", jwk(k1.pub)[:-1] + b',"priv":"AAAA"}')])))
-    add("rows 3+4: pub of 1,951 bytes and typ in the header", "badkey", jws(header(pub=jwk(k1.pub[:-1]), extra=[(b"typ", jstr("JWT"))])))
-    add("rows 3+4: jwk with priv and kid too", "badkey", jws(header(pub=jwk(k1.pub)[:-1] + b',"priv":"AAAA"}', kid=KID)))
+    add("rows 3+4: pub of 1,951 bytes and typ in the header", "badkey", jws(header(jwk_json=jwk(k1.pub[:-1]), extra=[(b"typ", jstr("JWT"))])))
+    add("rows 3+4: jwk with priv and kid too", "badkey", jws(header(jwk_json=jwk(k1.pub)[:-1] + b',"priv":"AAAA"}', kid=KID)))
     add("rows 3+4: jwk with priv and an envelope header member", "badkey",
-        jws(header(pub=jwk(k1.pub)[:-1] + b',"priv":"AAAA"}'), env=lambda p, q, s: envelope(p, q, s, extra=[(b"header", b"{}")])))
+        jws(header(jwk_json=jwk(k1.pub)[:-1] + b',"priv":"AAAA"}'), env=lambda p, q, s: envelope(p, q, s, extra=[(b"header", b"{}")])))
     add("rows 4+5: envelope header member and a wrong url", "malformed",
         jws(header(pub=k1.pub, url=URL + b"/"), env=lambda p, q, s: envelope(p, q, s, extra=[(b"header", b"{}")])))
     add("rows 4+5: url of 257 bytes and wrong", "malformed", jws(header(pub=k1.pub, url=u256 + b"a")))
@@ -288,7 +293,7 @@ def main():
 
     # ---- Random mutants (seed SEED, default 1): of whole bodies, and of headers re-signed over the
     # mutated bytes (so that rows 1-7 and ok are reached); the reference alone decides these.
-    rng = random.Random(int(sys.argv[1]) if len(sys.argv) > 1 else 1)
+    rng = random.Random(SEED)
     alphabet = b'"\\ {}[],:AZaz09-_=+/.' + bytes([0, 0x1F, 0x7F, 0x80, 0xC3, 0xFF])
 
     def mutate(b):
@@ -318,12 +323,13 @@ def main():
         else:
             cases.append(Case("mutant jwk header %d" % n, None, jws(hb)))
 
-    # Every case again at FILL 256: rows 1-7 keep their answer, the rest is logfull, and the
-    # log is unchanged (LOGLEN 256) in every case.
-    for c in list(cases):
-        if c.fill == 0 and c.want is not None:
+    # Every written case again at FILL 256 (those not already there): rows 1-7 keep their
+    # answer, the rest is logfull, and the log is unchanged (LOGLEN 256) in every case.
+    written = [c for c in cases if c.want is not None]
+    for c in list(written):
+        if c.fill != 256:
             want = c.want if c.want in ("unreadable", "badalg", "badkey", "malformed", "wrongurl", "wrongform", "noaccount") else "logfull"
-            cases.append(Case(c.label + ", FILL 256", want, c.body, c.url, c.mode, c.kid, c.pk, 256))
+            cases.append(Case(c.label + " (again at FILL 256)", want, c.body, c.url, c.mode, c.kid, c.pk, 256))
 
     # ---- The reference's verdict, which must agree with the row each case expects
     def sig_ok(pub, msg, sig):
@@ -335,6 +341,7 @@ def main():
         ans, row = J.verdict(c.body, c.url, c.mode, c.kid, c.pk, c.fill, sig_ok)
         if c.want is None:
             mutant_rows[row] = mutant_rows.get(row, 0) + 1
+        section["reference"] += 1
         check(c.want is None or row == c.want, "reference: %s: the documents give %s, the case expects %s" % (c.label, row, c.want))
         expected.append((ans, J.nonce_answer(c.body)))
 
@@ -349,6 +356,7 @@ def main():
     got = J.answers(["json %s" % hx(d) for d in docs])
     counts["requests"] += len(docs)
     for d, a in zip(docs, got):
+        section["json"] += 1
         try:
             J.parse(d)
             mine = True
@@ -357,38 +365,35 @@ def main():
         check(mine == (a != "invalid"), "json subset: the reference %s, the driver answers %s, on %r"
               % ("accepts" if mine else "refuses", a[:20], d[:80]))
 
-    # ---- The driver
-    skipped = []
-    have_verify = J.has(J.verify_line(0, base, URL, "jwk", None, None))
-    have_nonce = J.has("jwsnonce " + hx(base))
-    if have_verify:
-        lines = [J.verify_line(c.fill, c.body, c.url, c.mode, c.kid, c.pk) for c in cases]
-        got = J.answers(lines)
-        counts["requests"] += len(lines)
-        for c, (ans, _), g in zip(cases, expected, got):
-            check(g == ans, "jwsverify: %s: want %s, got %s" % (c.label, ans[:90], g[:90]))
-    else:
-        skipped.append("jwsverify (%d cases)" % len(cases))
-    if have_nonce:
-        bodies = [c.body for c in cases if c.fill == 0]
-        got = J.answers(["jwsnonce " + hx(b) for b in bodies])
-        counts["requests"] += len(bodies)
-        for b, g in zip(bodies, got):
-            check(g == J.nonce_answer(b), "jwsnonce: want %s, got %s, on %r" % (J.nonce_answer(b)[:60], g[:60], b[:60]))
-    else:
-        skipped.append("jwsnonce (%d bodies)" % sum(1 for c in cases if c.fill == 0))
+    # ---- The driver: every case through jwsverify, and every case's body through jwsnonce
+    lines = [J.verify_line(c.fill, c.body, c.url, c.mode, c.kid, c.pk) for c in cases]
+    got = J.answers(lines)
+    counts["requests"] += len(lines)
+    for c, (ans, _), g in zip(cases, expected, got):
+        section["jwsverify"] += 1
+        check(g == ans, "jwsverify: %s: want %s, got %s" % (c.label, ans[:90], g[:90]))
+    got = J.answers(["jwsnonce " + hx(c.body) for c in cases])
+    counts["requests"] += len(cases)
+    for c, (_, nonce), g in zip(cases, expected, got):
+        section["jwsnonce"] += 1
+        check(g == nonce, "jwsnonce: %s: want %s, got %s" % (c.label, nonce[:60], g[:60]))
+
+    # Every section must have completed its expected number of checks.
+    want = {"reference": len(cases), "json": len(docs), "jwsverify": len(cases), "jwsnonce": len(cases)}
+    for name, n in want.items():
+        check(section[name] == n, "section %s completed %d checks, expected %d" % (name, section[name], n))
 
     rows = {}
     for c in cases:
         if c.want is not None:
             rows[c.want] = rows.get(c.want, 0) + 1
-    print("written cases by row: " + ", ".join("%s %d" % kv for kv in sorted(rows.items())))
+    n_written = sum(rows.values())
+    print("written cases by row (%d, of which %d at FILL 256): " % (n_written, sum(1 for c in cases if c.want is not None and c.fill == 256))
+          + ", ".join("%s %d" % kv for kv in sorted(rows.items())))
     print("%d mutants by the reference's row: " % (2 * MUTANTS) + ", ".join("%s %d" % kv for kv in sorted(mutant_rows.items())))
-    if skipped:
-        print("SKIPPED, not in the driver yet: " + "; ".join(skipped))
-    print("jws: %d cases, %d checks, %d driver requests, %d failures%s"
-          % (counts["cases"], counts["checks"], counts["requests"], len(failures),
-             " (PARTIAL: see SKIPPED)" if skipped else ""))
+    print("sections: " + ", ".join("%s %d/%d" % (k, section[k], want[k]) for k in want))
+    print("jws (seed %d): %d cases, %d checks, %d driver requests, %d failures"
+          % (SEED, counts["cases"], counts["checks"], counts["requests"], len(failures)))
     tmp.cleanup()
     sys.exit(1 if failures else 0)
 
