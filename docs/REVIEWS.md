@@ -32,3 +32,41 @@ exact log-append equations); findings 1–8 blocking. **Disposition:** PLAN.md r
 | 16 | C-CR1 scope | **Fixed** as proposed: after the verdict, before the signature, log unchanged. |
 | 17 | OpenSSL interop details | **Fixed** (tests/interop.py: exact `P.Q`, no digest, no context, independent extraction, one negative each way). |
 | 18 | Reorder around P7 | **Done**: `verify_jws` was proved first among the JOSE crates' consumers of the codecs; `jose_jws` has no SHA-256, PEM or signing dependency. |
+
+## C-R2: Astra 6.3 (high), conformance review of rattle-jose and rattle-sha2 `sha256`
+
+**What was reviewed.** A clean snapshot of `rattle-jose@6edd051` and rattle-sha2 branch `sha256`
+at `bdeba18`, against rattle-http's frozen documents. **The run:**
+`/home/ubuntu/code/rattle/logs/astra-jose-conformance/` (`question.md`, `events.jsonl`,
+`verdict.md`), read-only, launched 19:40 UTC. Astra ran the SHA-2 executable's tests itself
+(CAVP 1,835, ACVP 4,777, differential 16,000, RFC 4231 14, Wycheproof 348, all pass), recomputed the
+RFC 9964 thumbprints and checked the RFC's ML-DSA-65 signing input with OpenSSL.
+
+**Verdict:** "Does not conform" at `6edd051`: three blocking gaps, two of them evidence that was
+claimed but not yet committed at that revision (the nonce lemmas and the JWS plants were in
+progress), one semantic (R4's scope). The verification itself: "the essential successful-return
+implication is sound … no unconstrained existential witness, vacuous success clause,
+substitution of another body, or reuse of an earlier successful entry. O1 and O2 above the
+wrapper are adequately expressed for returning calls" (note 12). SHA-256 "meets the substantive
+extension requirements" (note 14). **Disposition** below; the final revision is in
+docs/HANDOFF.md.
+
+| # | Finding | Disposition |
+|---|---|---|
+| 1 | Nonce theorems absent | **Fixed** (`e9db11e`, worker B): `check-nonce`, `unreadable-unparseable` in `jws/lemmas/Nonce.antt`, proved, registered, in PROOFS. |
+| 2 | JWS mutation evidence missing | **Fixed** (`b7d2638`, `0f0e4d9`, worker B): twelve exact plants in `tests/mutations_jws.py` (M1, M2, M3, M7, M8a–d, M9, LogFull, twin `priv`, R6/R7 order), each refused by the proof; test outcomes recorded, including the four that no test can show and why. |
+| 3 | R4 identifies the nonce only for bodies inside the JSON subset | **Proposed as C-CR4** (rattle-http `0da3bdb`): states exactly when the protected header and nonce are identified (the whole body a document of the subset with a `protected` string … ), why (one parser for verdict and nonce, ambiguity of duplicates, a nonce left unconsumed stays single-use), and F's integration cases. The code is unchanged pending the ruling; a lenient second outer parser is not proposed. |
+| 4 | Capacity equivalence only implicit | **Fixed** (`81073a3`): new `capacity` clause (`Passed V → full → LogFull`) and `length log.old.entries < LOG_LIMIT` in the `ok` and `bad` clauses. |
+| 5 | Frozen `JwsVerified` representation | **Fixed** (`81073a3`): twin lemmas `verdict-parts`, `check-accepts` (`Accepts body`), `check-alg` (the received `alg`), `resolve-key` (the selected key) in `jws/lemmas/Accepts.antt`; the C-note explains how F keeps the body witness (rattle-http `0da3bdb`). |
+| 6 | JWS KATs absent | **Fixed** (`0091183`, worker B): 47 `refl` KATs on the decision after decoding, including a positive AKP key and signature from RFC 9964's figures. |
+| 7 | Signing round trip overstated as tested | **Fixed**: the round trip is now **proved** (`76ce998`, worker J: `check-jwk`, `check-kid`, `read-back-*`), and worker S's tests feed real `jwssign` bodies into `jwsverify` (see S's commit in HANDOFF). |
+| 8 | Tests can silently become partial | **Fixed** by worker S: missing commands fatal, expected counts, all cases at both fills, `tests/protocol.py` added (see HANDOFF for the commit). |
+| 9 | Random interop key mistaken for JSON | **Fixed** by worker S (`jwslib.header` takes raw keys and serialized JWKs separately). |
+| 10 | C-CR3 understates the RFC rules | **Fixed** (rattle-http `0da3bdb`): the RFCs *require* ignoring; D-J1 proposed with the serialization, header and key rules cited. |
+| 11 | Claims-table qualifications | **Fixed** (`86d7fd5`, `59a02e9`): the Reviewed row names this review; the signing row names O1, O2, H-WRAP-SIGN, H-MLDSA-SIGN; the driver row carries the backend theorem's qualification; `decode_url-bytes`, `decode_std-bytes`, `decode_chain-bytes` added (worker B); seed revisions recorded (worker S); SHA-2's non-status rows moved to "What is not claimed" (worker S, branch `sha256`). |
+| 12 | Original-byte verification sound | Noted; preserved by findings 4 and 5. F's obligations stand (C-note). |
+| 13 | Codecs conform; `lookup` gives the value, not provably the first index | Noted; `lookup`/`lookup_text` strengthened to the first match by worker J if landed (HANDOFF). |
+| 14 | SHA-256 conforms | Noted; the C-note asks to promote H-SHA256 for the bounded one-shot contract. |
+| 15 | Interop and proposals appropriate | Noted; C-CR1 and C-CR2 await the orchestrator's ruling. |
+
+**Not re-reviewed:** the fixes have no second Astra pass unless HANDOFF records one.
