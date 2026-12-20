@@ -1,0 +1,64 @@
+-- The round trip of the client's body through the verifier's twin (jose_jws `specs/Jws.antt`):
+-- what `sign_jws` writes for admissible inputs, `check` reads back as exactly those inputs.
+
+from Rattle.jose_sign.specs.Sign use
+    admissible, body_end, header, jwk_end, key_member, payload_tag, protected, protected_tag,
+    serialize, signature_tag, url_tag
+from Rattle.jose_sign.types use Jwk, Kid
+from Rattle.jose_json.specs.Rfc8259 use chars, max_string, parse, utf8_ok, write_text
+from Rattle.jose_json.specs.Lemmas.Compose use chars-plain, chars-text, plain, plainc
+from Rattle.jose_json.types use BeginObj, Close, Name, Text
+from Rattle.jose_b64.specs.Rfc4648 use encode_url, sym
+from Rattle.jose_jws.specs.Jws use
+    n_alg, n_jwk, n_kid, n_kty, n_nonce, n_payload, n_protected, n_pub, n_signature, n_url, v_akp,
+    v_mldsa65
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, false, length, true, ℕ, ◌++◌, ◌∷◌, ◌≡◌, ◌≤◌, refl,
+    ◌%◌, ◌*◌, ◌+◌, ◌/◌
+from std.Path use ap, ◌∙◌
+
+pub parse-envelope : (p q s : List ℕ) → plain p ≡ true → plain q ≡ true → plain s ≡ true
+  → length p ≤ max_string → length q ≤ max_string → length s ≤ max_string
+  → parse (serialize p q s)
+    ≡ Some [ BeginObj, Name n_protected, Text p, Name n_payload, Text q, Name n_signature, Text s, Close ]
+parse-envelope p q s hp hq hs lp lq ls =
+  rw (chars-plain p (drop 1 payload_tag ++ (q ++ (signature_tag ++ (s ++ body_end)))) hp lp,
+      chars-plain q (drop 1 signature_tag ++ (s ++ body_end)) hq lq,
+      chars-plain s (drop 1 body_end) hs ls) refl
+
+-- ---- base64url text is plain
+
+sym-plain : (v : ℕ) → plainc (sym true v) ≡ true
+sym-plain v = grind
+
+pub encode_url-plain : (x : List ℕ) → plain (encode_url x) ≡ true
+encode_url-plain [] = refl
+encode_url-plain (a ∷ []) = grind (sym-plain (a / 4), sym-plain (a % 4 * 16))
+encode_url-plain (a ∷ (b ∷ [])) = grind (sym-plain (a / 4), sym-plain (a % 4 * 16 + b / 16), sym-plain (b % 16 * 4))
+encode_url-plain (a ∷ (b ∷ (c ∷ rest))) =
+  grind (sym-plain (a / 4), sym-plain (a % 4 * 16 + b / 16), sym-plain (b % 16 * 4 + c / 64), sym-plain (c % 64),
+    encode_url-plain rest)
+
+-- ---- The header
+
+pub parse-header-jwk : (pk nonce url : List ℕ) → utf8_ok nonce ≡ true → utf8_ok url ≡ true
+  → length nonce ≤ max_string → length url ≤ max_string → length (encode_url pk) ≤ max_string
+  → parse (header pk nonce url Jwk)
+    ≡ Some [ BeginObj, Name n_alg, Text v_mldsa65, Name n_nonce, Text nonce, Name n_url, Text url,
+             Name n_jwk, BeginObj, Name n_kty, Text v_akp, Name n_alg, Text v_mldsa65,
+             Name n_pub, Text (encode_url pk), Close, Close ]
+parse-header-jwk pk nonce url hn hu ln lu lp =
+  rw (chars-text nonce (url_tag ++ (write_text url ++ key_member pk Jwk)) hn ln,
+      chars-text url (key_member pk Jwk) hu lu,
+      chars-plain (encode_url pk) (drop 1 jwk_end) (encode_url-plain pk) lp) refl
+
+pub parse-header-kid : (pk nonce url kid : List ℕ) → utf8_ok nonce ≡ true → utf8_ok url ≡ true
+  → utf8_ok kid ≡ true → length nonce ≤ max_string → length url ≤ max_string → length kid ≤ max_string
+  → parse (header pk nonce url (Kid kid))
+    ≡ Some [ BeginObj, Name n_alg, Text v_mldsa65, Name n_nonce, Text nonce, Name n_url, Text url,
+             Name n_kid, Text kid, Close ]
+parse-header-kid pk nonce url kid hn hu hk ln lu lk =
+  rw (chars-text nonce (url_tag ++ (write_text url ++ key_member pk (Kid kid))) hn ln,
+      chars-text url (key_member pk (Kid kid)) hu lu,
+      chars-text kid [ 125 ] hk lk) refl

@@ -1,0 +1,48 @@
+-- Facts for reading documents built from written strings: a string's text as `write_text`
+-- writes it is read back by `chars` whatever follows its closing quote, and text with no byte
+-- that needs escaping (`plain`) is written as it is.
+
+from Rattle.jose_json.specs.Rfc8259 use
+    chars, close, escaped, max_string, utf8_chars, utf8_ok, write_body
+from Rattle.jose_json.specs.Lemmas.RoundTrip use chars-write
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, ltb, not, true, ℕ, ◌&&◌,
+    ◌++◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌<◌, refl
+from std.List use append-nil, append_assoc
+from std.Path use ap, sym, ◌∙◌
+
+-- A byte that a JSON string holds as it is, needing no escape: printable ASCII but `"` and `\`.
+abbrev pub plainc : ℕ → Bool
+plainc c = leb 32 c && ltb c 128 && not (eqb c 34) && not (eqb c 92)
+
+abbrev pub plain : List ℕ → Bool
+plain [] = true
+plain (c ∷ s) = plainc c && plain s
+
+pub plain-write : (s : List ℕ) → plain s ≡ true → write_body s ≡ s
+plain-write [] h = refl
+plain-write (c ∷ s) h = grind (h, plain-write s (grind (h)))
+
+utf8-plain : (n : ℕ) (s : List ℕ) → length s ≤ n → plain s ≡ true → utf8_chars n s ≡ true
+utf8-plain zero [] l h = refl
+utf8-plain zero (c ∷ s) l h = grind (l)
+utf8-plain (suc n) [] l h = refl
+utf8-plain (suc n) (c ∷ s) l h = grind (h, utf8-plain n s (grind (l)) (grind (h)))
+
+pub plain-utf8 : (s : List ℕ) → plain s ≡ true → utf8_ok s ≡ true
+plain-utf8 s h = utf8-plain (length s) s (grind) h
+
+-- A written string's text, then anything: its bytes and what follows.
+pub chars-text : (s x : List ℕ) → utf8_ok s ≡ true → length s ≤ max_string
+  → chars max_string [] ((write_body s ++ [ 34 ]) ++ x) ≡ Some (s, x)
+chars-text s x h l =
+  let e : (write_body s ++ [ 34 ]) ++ x ≡ write_body s ++ (34 ∷ x) = append_assoc (write_body s) [ 34 ] x in
+  rw e (chars-write (length s) max_string [] s x h l ∙ grind (l))
+
+-- Plain text, as it stands between quotes, then anything.
+pub chars-plain : (s x : List ℕ) → plain s ≡ true → length s ≤ max_string
+  → chars max_string [] (s ++ (34 ∷ x)) ≡ Some (s, x)
+chars-plain s x h l =
+  let w : write_body s ≡ s = plain-write s h in
+  rw (sym w) (chars-write (length s) max_string [] s x (plain-utf8 s h) l ∙ grind (l))

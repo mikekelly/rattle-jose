@@ -8,6 +8,8 @@ rattle_library(
     deps = [
         "//b64:jose_b64",
         "//json:jose_json",
+        # specs only: lemmas/RoundTrip.antt reads the body back through the JWS twin
+        "//jws:jose_jws",
         "@rattle//library/std",
         "@rattle_http_shared//rattle_http_shared",
     ],
