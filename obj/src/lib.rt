@@ -67,10 +67,16 @@ pub fn object(evs: &[Event]) -> Option<Vec<(Vec<u8>, Val)>>
     }
 }
 
-/// The index of the first member named `name`.
+/// The index of the first member named `name` (and no earlier member has that name), or None if
+/// none has it.
 pub fn lookup(fields: &[(Vec<u8>, Val)], name: &[u8]) -> Option<usize>
     ensures value { obj.lookup name.now fields.now ≡ code.second_at fields.now result }
     ensures bound { code.below fields.now result }
+    ensures first {
+        (i : ℕ) → result ≡ Some i
+        → (code.name_at fields.now i ≡ Some name.now) × ((j : ℕ) → j < i → code.name_at fields.now j ≢ Some name.now)
+    }
+    ensures none { result ≡ None → (j : ℕ) → code.name_at fields.now j ≢ Some name.now }
 {
     let mut i: usize = 0;
     while i < fields.len() {
@@ -82,10 +88,16 @@ pub fn lookup(fields: &[(Vec<u8>, Val)], name: &[u8]) -> Option<usize>
     None
 }
 
-/// The index of the first pair named `name`.
+/// The index of the first pair named `name` (and no earlier pair has that name), or None if none
+/// has it.
 pub fn lookup_text(fields: &[(Vec<u8>, Vec<u8>)], name: &[u8]) -> Option<usize>
     ensures value { obj.lookup_text name.now fields.now ≡ code.second_at fields.now result }
     ensures bound { code.below fields.now result }
+    ensures first {
+        (i : ℕ) → result ≡ Some i
+        → (code.name_at fields.now i ≡ Some name.now) × ((j : ℕ) → j < i → code.name_at fields.now j ≢ Some name.now)
+    }
+    ensures none { result ≡ None → (j : ℕ) → code.name_at fields.now j ≢ Some name.now }
 {
     let mut i: usize = 0;
     while i < fields.len() {

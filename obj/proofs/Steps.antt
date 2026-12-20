@@ -4,10 +4,13 @@
 from Rattle.jose_obj.specs.Obj use
     flat, kind_of, members, name_of, object, skip, step_of, text_of, value, whole
 from Rattle.jose_obj.types use Val
+from Rattle.jose_json.specs.Rfc8259 use same
+use Rattle.jose_obj.specs.Code as code
+from native.List use get_elem?
 from Rattle.jose_json.types use BeginArr, BeginObj, Close, Event, False, Name, Null, Text, True
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
-    Bool, List, None, Option, Some, [], cond, false, length, true, ℕ, ◌++◌, ◌-◌, ◌+◌, ◌∷◌,
+    Bool, List, None, Option, Some, [], cond, eqb, false, length, true, ℕ, ◌&&◌, ◌++◌, ◌-◌, ◌+◌, ◌∷◌,
     ◌≡◌, ◌≢◌, ◌≤◌, ◌<◌, refl, inl, inr, ◌⊎◌
 
 -- ---- Events
@@ -111,3 +114,28 @@ whole-nil acc = refl
 
 pub whole-cons : (acc : List (List ℕ × Val)) (x : Event) (xs : List Event) → whole (Some (acc, x ∷ xs)) ≡ None
 whole-cons acc x xs = refl
+
+-- ---- Names
+
+pub same-true : (a b : List ℕ) → same a b ≡ true → a ≡ b
+same-true [] [] h = refl
+same-true [] (y ∷ ys) h = grind (h)
+same-true (x ∷ xs) [] h = grind (h)
+same-true (x ∷ xs) (y ∷ ys) h =
+  let both : (eqb x y ≡ true) × (same xs ys ≡ true) = grind (h) in
+  grind (both.0, same-true xs ys both.1)
+
+pub same-refl : (a : List ℕ) → same a a ≡ true
+same-refl [] = refl
+same-refl (x ∷ xs) = grind (same-refl xs)
+
+pub name_at-at : {V : Type 0} (fs : List (List ℕ × V)) (i : ℕ) (m : List ℕ × V) → get_elem? fs i ≡ Some m
+  → code.name_at fs i ≡ Some m.0
+name_at-at [] i m h = grind (h)
+name_at-at (x ∷ xs) zero m h = grind (h)
+name_at-at (x ∷ xs) (suc i) m h = name_at-at xs i m h
+
+pub name_at-past : {V : Type 0} (fs : List (List ℕ × V)) (j : ℕ) → length fs ≤ j → code.name_at fs j ≡ None
+name_at-past [] j h = refl
+name_at-past (x ∷ xs) zero h = absurd (grind (h))
+name_at-past (x ∷ xs) (suc j) h = name_at-past xs j (grind (h))

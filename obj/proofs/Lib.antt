@@ -11,9 +11,11 @@ pub mod Answers
 from Rattle.jose_obj.crate.proofs.Steps use
     flat-close, flat-empty, flat-last, flat-next, flat-noname, flat-notext, members-close,
     members-empty, members-next, members-noname, members-novalue, members-spent, object-other,
-    object-start, skip-close, skip-empty, skip-flat, skip-open, step-range, whole-cons, whole-nil
+    object-start, skip-close, skip-empty, skip-flat, skip-open, step-range, whole-cons, whole-nil,
+    name_at-at, name_at-past, same-refl, same-true
 
 pub ruleset default_tactic = (auto, append-nil, append_assoc, drop_next, drop_of_length-le, lengths,
     flat-close, flat-empty, flat-last, flat-next, flat-noname, flat-notext, members-close,
     members-empty, members-next, members-noname, members-novalue, members-spent, object-other,
-    object-start, skip-close, skip-empty, skip-flat, skip-open, step-range, whole-cons, whole-nil)
+    object-start, skip-close, skip-empty, skip-flat, skip-open, step-range, whole-cons, whole-nil,
+    name_at-at, name_at-past, same-refl, same-true)

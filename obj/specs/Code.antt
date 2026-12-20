@@ -1,7 +1,8 @@
 -- The words of the code's contracts, beside the twin: the code reads the events by index, where
 -- the twin reads lists; these say that the two agree. They decide nothing.
 
-from RattleGenerated.Prelude use List, None, Option, Some, drop, length, ℕ, ⊤, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use List, None, Option, Some, [], drop, length, ℕ, ⊤, ◌<◌, ◌≤◌, ◌∷◌
+from Prim.Native.Nat use suc, zero
 from native.List use get_elem?
 
 -- What a reader of `es` that stops at index `k` (or fails) gave.
@@ -30,3 +31,9 @@ second_at ms (Some i) = elim (get_elem? ms i) [ None ↦ None | Some m ↦ Some 
 abbrev pub below : {A : Type 0} → List A → Option ℕ → Type 0
 below ms None = ⊤
 below ms (Some i) = i < length ms
+
+-- The name of member `i`, if there is one.
+abbrev pub name_at : {V : Type 0} → List (List ℕ × V) → ℕ → Option (List ℕ)
+name_at [] i = None
+name_at (m ∷ ms) zero = Some m.0
+name_at (m ∷ ms) (suc i) = name_at ms i

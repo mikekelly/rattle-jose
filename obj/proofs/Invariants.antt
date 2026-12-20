@@ -3,19 +3,22 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.jose_obj.crate.given use flat-given, lookup-given, lookup_text-given, object-given, skip-given
 use Rattle.jose_obj.specs.Obj as obj
-from RattleGenerated.Prelude use [], drop, length, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌, ◌<◌
+use Rattle.jose_obj.specs.Code as code
+from RattleGenerated.Prelude use [], drop, length, ℕ, Some, ◌≢◌, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌, ◌<◌
 
 abbrev pub lookup {𝓁} : lookup-given {𝓁, _}
 lookup = record {
   loop-i = λ now. (now.i ≤ length now.fields.now)
-    × (obj.lookup now.name.now now.fields.now ≡ obj.lookup now.name.now (drop now.i now.fields.now));
+    × (obj.lookup now.name.now now.fields.now ≡ obj.lookup now.name.now (drop now.i now.fields.now))
+    × ((j : ℕ) → j < now.i → code.name_at now.fields.now j ≢ Some now.name.now);
   loop-i-measure = λ now. length now.fields - now.i;
 }
 
 abbrev pub lookup_text {𝓁} : lookup_text-given {𝓁, _}
 lookup_text = record {
   loop-i = λ now. (now.i ≤ length now.fields.now)
-    × (obj.lookup_text now.name.now now.fields.now ≡ obj.lookup_text now.name.now (drop now.i now.fields.now));
+    × (obj.lookup_text now.name.now now.fields.now ≡ obj.lookup_text now.name.now (drop now.i now.fields.now))
+    × ((j : ℕ) → j < now.i → code.name_at now.fields.now j ≢ Some now.name.now);
   loop-i-measure = λ now. length now.fields - now.i;
 }
 
