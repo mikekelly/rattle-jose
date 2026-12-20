@@ -1,0 +1,34 @@
+-- The words of the code's contracts, beside the twin. The code reads the input by index and
+-- adds what it reads to the end of a vector, where the twin reads lists and returns what it
+-- read: these say that the two agree.
+
+from RattleGenerated.Prelude use List, None, Option, Some, drop, length, ℕ, ⊤, ◌++◌, ◌≤◌
+
+-- What the twin's reader gave (`r`), with what it read added to the end of `out`.
+abbrev pub into : {A : Type 0} → List A → Option (List A × List ℕ) → Option (List A × List ℕ)
+into out None = None
+into out (Some p) = Some (out ++ p.0, p.1)
+
+-- What a reader of `xs` that stops at index `k` (or fails) and leaves `a` gave.
+abbrev pub at : {A : Type 0} → List ℕ → Option ℕ → A → Option (A × List ℕ)
+at xs None a = None
+at xs (Some k) a = Some (a, drop k xs)
+
+-- The same, for a reader that returns what it read with the index.
+abbrev pub at_pair : {A : Type 0} → List ℕ → Option (A × ℕ) → Option (A × List ℕ)
+at_pair xs None = None
+at_pair xs (Some p) = Some (p.0, drop p.1 xs)
+
+-- A reader that stops, stops within the input.
+abbrev pub fits : List ℕ → Option ℕ → Type 0
+fits xs None = ⊤
+fits xs (Some k) = k ≤ length xs
+
+abbrev pub fits_pair : {A : Type 0} → List ℕ → Option (A × ℕ) → Type 0
+fits_pair xs None = ⊤
+fits_pair xs (Some p) = p.1 ≤ length xs
+
+-- What a reader of `xs` that stops at index `k` (or fails) and reads nothing gave.
+abbrev pub rest_at : List ℕ → Option ℕ → Option (List ℕ)
+rest_at xs None = None
+rest_at xs (Some k) = Some (drop k xs)

@@ -1,4 +1,7 @@
--- The twin of the bounded JSON subset (RFC 8259, RFC 3629), which the contracts of src/ cite.
+-- The twin of the bounded JSON subset (RFC 8259, RFC 3629), which the contracts of src/ cite,
+-- and the words that tie the code's indices to it.
 pub mod Rfc8259
 pub use Rattle.jose_json.specs.Rfc8259 as Rfc8259
+pub mod Code
+pub use Rattle.jose_json.specs.Code as Code
 pub mod Lemmas

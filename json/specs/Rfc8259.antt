@@ -271,7 +271,7 @@ members inner (suc k) seen acc xs =
       None ↦ None
     | Some m ↦ elim m.2 [
           [] ↦ None
-        | c ∷ rest ↦ cond (eqb c 44) (members inner k (m.0 ∷ seen) m.1 (skip_ws rest))
+        | c ∷ rest ↦ cond (eqb c 44) (members inner k (seen ++ [ m.0 ]) m.1 (skip_ws rest))
             (cond (eqb c 125) (Some (m.1 ++ [ Close ], rest)) None)
         ]
     ]

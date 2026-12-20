@@ -2,9 +2,17 @@
 //! reads a document into its event list, proved to compute the twin `specs/Rfc8259.antt`
 //! (RFC 8259 §2–§8 without numbers, RFC 3629 §3–§4), with every limit enforced and duplicate
 //! member names refused after unescaping.
+//!
+//! Each reader takes the input and the index where it starts, and returns the index where it
+//! stopped, or `None`. Readers of values and of string pieces add what they read to the end of
+//! a vector. Their contracts say that they agree with the twin's reader of the same name on the
+//! input from that index (`specs/Code.antt`).
 
 #![targets("x86_64-linux")]
 #![total]
+
+ghost { use Rattle.jose_json.specs.Rfc8259 as json };
+ghost { use Rattle.jose_json.specs.Code as code };
 
 /// One event of a document, in document order. An object is `BeginObj (Name v)* Close` and an
 /// array `BeginArr v* Close`, where `v` is the events of a value. `Name` is a member name and
@@ -34,7 +42,550 @@ pub const MAX_STRING: usize = 16384;
 
 /// The events of `input` if it is a document of the subset, or `None`.
 pub fn parse(input: &[u8]) -> Option<Vec<Event>>
-    ensures { result ≡ specs.Rfc8259.parse input.now }
+    ensures { result ≡ json.parse input.now }
 {
-    None
+    let mut out: Vec<Event> = Vec::new();
+    let i = skip_ws(input, 0);
+    match value(input, i, MAX_DEPTH, &mut out) {
+        None => None,
+        Some(j) => {
+            let k = skip_ws(input, j);
+            if k == input.len() && within_values(&out) {
+                Some(out)
+            } else {
+                None
+            }
+        }
+    }
+}
+
+// ---- Bytes
+
+fn is_ws(c: u8) -> bool
+    ensures { result ≡ json.is_ws c }
+{
+    c == 32 || c == 9 || c == 10 || c == 13
+}
+
+/// The index after the whitespace from `i`.
+fn skip_ws(input: &[u8], i: usize) -> usize
+    requires { i ≤ length input.now }
+    ensures bound { result ≤ length input.now }
+    ensures rest { drop result input.now ≡ json.skip_ws (drop i input.now) }
+{
+    let mut j = i;
+    while j < input.len() {
+        if !is_ws(input[j]) {
+            break;
+        }
+        j += 1;
+    }
+    j
+}
+
+// ---- Strings
+
+fn is_hex(c: u8) -> bool
+    ensures { result ≡ json.is_hex c }
+{
+    (48 <= c && c <= 57) || (65 <= c && c <= 70) || (97 <= c && c <= 102)
+}
+
+fn hex_value(c: u8) -> u32
+    requires { json.is_hex c ≡ true }
+    ensures { result ≡ json.hex_value c }
+{
+    if 48 <= c && c <= 57 {
+        (c - 48) as u32
+    } else if 65 <= c && c <= 70 {
+        (c - 55) as u32
+    } else {
+        (c - 87) as u32
+    }
+}
+
+/// The code unit named by the four hexadecimal digits at `i`.
+fn unit(input: &[u8], i: usize) -> Option<(u32, usize)>
+    requires { i ≤ length input.now }
+    ensures value { json.unit (drop i input.now) ≡ code.at_pair input.now result }
+    ensures bound { code.fits_pair input.now result }
+{
+    if input.len() - i < 4 {
+        return None;
+    }
+    let a = input[i];
+    let b = input[i + 1];
+    let c = input[i + 2];
+    let d = input[i + 3];
+    if is_hex(a) && is_hex(b) && is_hex(c) && is_hex(d) {
+        Some((hex_value(a) * 4096 + hex_value(b) * 256 + hex_value(c) * 16 + hex_value(d), i + 4))
+    } else {
+        None
+    }
+}
+
+/// Adds the UTF-8 encoding of the scalar value `u` to `out`.
+fn push_utf8(out: &mut Vec<u8>, u: u32)
+    requires { u < 1114112 }
+    ensures { out.new ≡ out.old ++ json.utf8 u }
+{
+    if u < 128 {
+        out.push(u as u8);
+    } else if u < 2048 {
+        out.push((192 + u / 64) as u8);
+        out.push((128 + u % 64) as u8);
+    } else if u < 65536 {
+        out.push((224 + u / 4096) as u8);
+        out.push((128 + u / 64 % 64) as u8);
+        out.push((128 + u % 64) as u8);
+    } else {
+        out.push((240 + u / 262144) as u8);
+        out.push((128 + u / 4096 % 64) as u8);
+        out.push((128 + u / 64 % 64) as u8);
+        out.push((128 + u % 64) as u8);
+    }
+}
+
+/// After a high surrogate `h`: `\u` and a low surrogate at `i`.
+fn low_half(input: &[u8], i: usize, h: u32, out: &mut Vec<u8>) -> Option<usize>
+    requires { i ≤ length input.now }
+    requires high { json.is_high h ≡ true }
+    ensures value { code.into out.old (json.low_half h (drop i input.now)) ≡ code.at input.now result out.new }
+    ensures bound { code.fits input.now result }
+{
+    if input.len() - i < 2 {
+        return None;
+    }
+    if input[i] != 92 || input[i + 1] != 117 {
+        return None;
+    }
+    match unit(input, i + 2) {
+        None => None,
+        Some((l, j)) => {
+            if 56320 <= l && l <= 57343 {
+                push_utf8(out, 65536 + (h - 55296) * 1024 + (l - 56320));
+                Some(j)
+            } else {
+                None
+            }
+        }
+    }
+}
+
+/// After `\u` at `i`: one scalar value.
+fn after_u(input: &[u8], i: usize, out: &mut Vec<u8>) -> Option<usize>
+    requires { i ≤ length input.now }
+    ensures value { code.into out.old (json.after_u (drop i input.now)) ≡ code.at input.now result out.new }
+    ensures bound { code.fits input.now result }
+{
+    match unit(input, i) {
+        None => None,
+        Some((h, j)) => {
+            if 55296 <= h && h <= 56319 {
+                low_half(input, j, h, out)
+            } else if 56320 <= h && h <= 57343 {
+                None
+            } else {
+                push_utf8(out, h);
+                Some(j)
+            }
+        }
+    }
+}
+
+fn short_escape(c: u8) -> Option<u8>
+    ensures { result ≡ json.short_escape c }
+{
+    if c == 34 {
+        Some(34)
+    } else if c == 92 {
+        Some(92)
+    } else if c == 47 {
+        Some(47)
+    } else if c == 98 {
+        Some(8)
+    } else if c == 102 {
+        Some(12)
+    } else if c == 110 {
+        Some(10)
+    } else if c == 114 {
+        Some(13)
+    } else if c == 116 {
+        Some(9)
+    } else {
+        None
+    }
+}
+
+/// After a backslash, at `i`: an escape.
+fn escape(input: &[u8], i: usize, out: &mut Vec<u8>) -> Option<usize>
+    requires { i ≤ length input.now }
+    ensures value { code.into out.old (json.escape (drop i input.now)) ≡ code.at input.now result out.new }
+    ensures bound { code.fits input.now result }
+{
+    if i >= input.len() {
+        return None;
+    }
+    let c = input[i];
+    if c == 117 {
+        return after_u(input, i + 1, out);
+    }
+    match short_escape(c) {
+        None => None,
+        Some(b) => {
+            out.push(b);
+            Some(i + 1)
+        }
+    }
+}
+
+fn width(a: u8) -> usize
+    ensures { result ≡ json.width a }
+{
+    if a < 128 {
+        1
+    } else if 194 <= a && a <= 223 {
+        2
+    } else if 224 <= a && a <= 239 {
+        3
+    } else if 240 <= a && a <= 244 {
+        4
+    } else {
+        0
+    }
+}
+
+fn second_ok(a: u8, b: u8) -> bool
+    ensures { result ≡ json.second_ok a b }
+{
+    if a == 224 {
+        160 <= b && b <= 191
+    } else if a == 237 {
+        128 <= b && b <= 159
+    } else if a == 240 {
+        144 <= b && b <= 191
+    } else if a == 244 {
+        128 <= b && b <= 143
+    } else {
+        128 <= b && b <= 191
+    }
+}
+
+/// After a lead byte `a` of 80 or more, at `i`: the rest of its UTF-8 sequence.
+fn multi(input: &[u8], i: usize, a: u8, out: &mut Vec<u8>) -> Option<usize>
+    requires { i ≤ length input.now }
+    ensures value { code.into out.old (json.multi a (drop i input.now)) ≡ code.at input.now result out.new }
+    ensures bound { code.fits input.now result }
+{
+    if i >= input.len() {
+        return None;
+    }
+    let b = input[i];
+    let w = width(a);
+    if !(2 <= w && second_ok(a, b)) {
+        return None;
+    }
+    out.push(a);
+    out.push(b);
+    let mut j = i + 1;
+    let mut m = w - 2;
+    while m > 0 {
+        if j >= input.len() {
+            return None;
+        }
+        let t = input[j];
+        if !(128 <= t && t <= 191) {
+            return None;
+        }
+        out.push(t);
+        j += 1;
+        m -= 1;
+    }
+    Some(j)
+}
+
+/// One character of a string beginning with the byte `c`, which is not `"`, the rest of it at
+/// `i`.
+fn char(input: &[u8], i: usize, c: u8, out: &mut Vec<u8>) -> Option<usize>
+    requires { i ≤ length input.now }
+    ensures value { code.into out.old (json.char c (drop i input.now)) ≡ code.at input.now result out.new }
+    ensures bound { code.fits input.now result }
+{
+    if c == 92 {
+        return escape(input, i, out);
+    }
+    if c < 32 {
+        return None;
+    }
+    if c < 128 {
+        out.push(c);
+        return Some(i);
+    }
+    multi(input, i, c, out)
+}
+
+/// A string after its opening quote, at `i`: its bytes after unescaping, and the index after its
+/// closing quote.
+fn string(input: &[u8], i: usize) -> Option<(Vec<u8>, usize)>
+    requires { i ≤ length input.now }
+    ensures value { json.string (drop i input.now) ≡ code.at_pair input.now result }
+    ensures bound { code.fits_pair input.now result }
+{
+    let mut out: Vec<u8> = Vec::new();
+    let mut j = i;
+    let mut n = MAX_STRING;
+    loop {
+        if j >= input.len() {
+            return None;
+        }
+        let c = input[j];
+        if c == 34 {
+            if out.len() <= MAX_STRING {
+                return Some((out, j + 1));
+            }
+            return None;
+        }
+        if n == 0 {
+            return None;
+        }
+        n -= 1;
+        match char(input, j + 1, c, &mut out) {
+            None => return None,
+            Some(k) => {
+                j = k;
+            }
+        }
+    }
+}
+
+/// A copy of `v`.
+fn copy(v: &[u8]) -> Vec<u8>
+    ensures { result ≡ v.now }
+{
+    let mut c: Vec<u8> = Vec::new();
+    for &x in v {
+        c.push(x);
+    }
+    c
+}
+
+/// Whether `a` and `b` are the same bytes.
+fn same(a: &[u8], b: &[u8]) -> bool
+    ensures { result ≡ json.same a.now b.now }
+{
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < a.len() {
+        if a[i] != b[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Whether `name` is one of `seen`.
+fn seen_has(seen: &Vec<Vec<u8>>, name: &[u8]) -> bool
+    ensures { result ≡ json.seen_has seen.now name.now }
+{
+    for s in seen {
+        if same(s.as_slice(), name) {
+            return true;
+        }
+    }
+    false
+}
+
+// ---- Values
+
+/// `letters` (those of a literal after its first) at `i`: the index after them.
+fn word(input: &[u8], i: usize, letters: &[u8]) -> Option<usize>
+    requires { i ≤ length input.now }
+    ensures value { json.word letters.now (drop i input.now) ≡ code.rest_at input.now result }
+    ensures bound { code.fits input.now result }
+{
+    let mut j = i;
+    for &w in letters {
+        if j >= input.len() {
+            return None;
+        }
+        if input[j] != w {
+            return None;
+        }
+        j += 1;
+    }
+    Some(j)
+}
+
+/// A value of depth at most `d` at `i`: the index after it, its events added to `out`.
+fn value(input: &[u8], i: usize, d: usize, out: &mut Vec<Event>) -> Option<usize>
+    requires { i ≤ length input.now }
+    ensures value { json.value d out.old (drop i input.now) ≡ code.at input.now result out.new }
+    ensures bound { code.fits input.now result }
+{
+    if i >= input.len() {
+        return None;
+    }
+    let c = input[i];
+    if d > 0 && c == 123 {
+        // An object.
+        let mut j = skip_ws(input, i + 1);
+        if j >= input.len() {
+            return None;
+        }
+        out.push(Event::BeginObj);
+        if input[j] == 125 {
+            out.push(Event::Close);
+            return Some(j + 1);
+        }
+        let mut seen: Vec<Vec<u8>> = Vec::new();
+        let mut k = MAX_MEMBERS;
+        loop {
+            if k == 0 {
+                return None;
+            }
+            k -= 1;
+            if j >= input.len() {
+                return None;
+            }
+            if input[j] != 34 {
+                return None;
+            }
+            let (name, j2) = match string(input, j + 1) {
+                None => return None,
+                Some(p) => p,
+            };
+            if seen_has(&seen, name.as_slice()) {
+                return None;
+            }
+            let j3 = skip_ws(input, j2);
+            if j3 >= input.len() {
+                return None;
+            }
+            if input[j3] != 58 {
+                return None;
+            }
+            let j4 = skip_ws(input, j3 + 1);
+            let kept = copy(name.as_slice());
+            out.push(Event::Name(name));
+            let j5 = match value(input, j4, d - 1, out) {
+                None => return None,
+                Some(j5) => j5,
+            };
+            let j6 = skip_ws(input, j5);
+            if j6 >= input.len() {
+                return None;
+            }
+            seen.push(kept);
+            if input[j6] == 44 {
+                j = skip_ws(input, j6 + 1);
+            } else if input[j6] == 125 {
+                out.push(Event::Close);
+                return Some(j6 + 1);
+            } else {
+                return None;
+            }
+        }
+    }
+    if d > 0 && c == 91 {
+        // An array.
+        let mut j = skip_ws(input, i + 1);
+        if j >= input.len() {
+            return None;
+        }
+        out.push(Event::BeginArr);
+        if input[j] == 93 {
+            out.push(Event::Close);
+            return Some(j + 1);
+        }
+        let mut k = MAX_ITEMS;
+        loop {
+            if k == 0 {
+                return None;
+            }
+            k -= 1;
+            let j5 = match value(input, j, d - 1, out) {
+                None => return None,
+                Some(j5) => j5,
+            };
+            let j6 = skip_ws(input, j5);
+            if j6 >= input.len() {
+                return None;
+            }
+            if input[j6] == 44 {
+                j = skip_ws(input, j6 + 1);
+            } else if input[j6] == 93 {
+                out.push(Event::Close);
+                return Some(j6 + 1);
+            } else {
+                return None;
+            }
+        }
+    }
+    scalar(input, i + 1, c, out)
+}
+
+/// A value that is no container, beginning with the byte `c`, the rest of it at `i`.
+fn scalar(input: &[u8], i: usize, c: u8, out: &mut Vec<Event>) -> Option<usize>
+    requires { i ≤ length input.now }
+    ensures value { json.scalar out.old c (drop i input.now) ≡ code.at input.now result out.new }
+    ensures bound { code.fits input.now result }
+{
+    if c == 34 {
+        match string(input, i) {
+            None => None,
+            Some((s, j)) => {
+                out.push(Event::Text(s));
+                Some(j)
+            }
+        }
+    } else if c == 116 {
+        match word(input, i, b"rue") {
+            None => None,
+            Some(j) => {
+                out.push(Event::True);
+                Some(j)
+            }
+        }
+    } else if c == 102 {
+        match word(input, i, b"alse") {
+            None => None,
+            Some(j) => {
+                out.push(Event::False);
+                Some(j)
+            }
+        }
+    } else if c == 110 {
+        match word(input, i, b"ull") {
+            None => None,
+            Some(j) => {
+                out.push(Event::Null);
+                Some(j)
+            }
+        }
+    } else {
+        None
+    }
+}
+
+/// Whether the events `es` have at most `MAX_VALUES` values.
+fn within_values(es: &Vec<Event>) -> bool
+    ensures { result ≡ leb (json.values es.now) json.max_values }
+{
+    let mut n: usize = 0;
+    for e in es {
+        match e {
+            Event::Name(_) => {}
+            Event::Close => {}
+            _ => {
+                if n == MAX_VALUES {
+                    return false;
+                }
+                n += 1;
+            }
+        }
+    }
+    true
 }
