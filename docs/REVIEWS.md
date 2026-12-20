@@ -80,3 +80,26 @@ exactly when the body is a document of the bounded JSON subset with a `protected
 approved as built. C's code implements each as proposed; no change was needed. This settles C-R2
 finding 3 and finding 10. C-R3, the narrow re-review on rattle-jose `cae79a7` and rattle-sha2
 `sha256` `cd39a31`, is run by the orchestrator.
+
+## C-R3: Astra 6.3 (high), narrow re-review (run by the orchestrator)
+
+**What was reviewed.** rattle-jose `cae79a7` and rattle-sha2 `sha256` `cd39a31`, scoped to C-R2's
+blockers and fixes. **The run:** `/home/ubuntu/code/rattle/logs/astra-jose-conformance-r3/`.
+The orchestrator also rebuilt from clean clones: josecli at `cae79a7` is `abaf3354…` with every
+suite passing; sha2cli at `cd39a31` is `80a9a930…` with CAVP, ACVP, differential and protocol
+passing.
+
+**Verdict:** "Conforms with changes": the nonce and CR-7 blockers resolved, the verification
+guarantees preserved, no regression or weakened contract after `6edd051`; one blocking change.
+
+| Finding | Disposition |
+|---|---|
+| **Blocking: M3 never reaches acceptance** (`header_of`'s count of four masks it) | **Fixed.** M3 kept; **M3b** added (`fb32517`): `key_ref`'s check removed and `header_of` admitting exactly the five-member header with both `jwk` and `kid`. Measured in a disposable worktree (`../rattle-jose-plant`, removed; its output base expunged): refused by the proof (`key_ref` goal `returns`, line 347; `header_of` still proves, as it rests on `key_ref`'s contract) and by `tests/jws.py` (4 failures: the both-form cases at lines 219–220, at FILL 0 and 256 — MODE `jwk` accepted as `ok jwk`, MODE `kid` `wrongform`). `tests/mutations_jws.py` now takes a disposable directory and refuses the shared checkout. Recorded in PROOFS (`890a3e6`). |
+| Overclaim: README's `jwk-extra` row | **Fixed** (`890a3e6`): the premises restored (R4 read, `alg_ok`, a flat `jwk`); R6 wins when both defects are present. |
+| Mutation bookkeeping | **Fixed** (`890a3e6`): three test-invisible plants (M3, M8d, twin `priv`); M1's seven failures are five false refusals and two false acceptances. |
+| Evidence synchronisation | **Fixed** (`890a3e6`): 905 cases and 75 signatures; `protocol` and seed 2 in the reproduction commands (README, HANDOFF); the pending-approval text replaced by CR-7; D-J1 described as the frozen deviation (README, SPEC-REVIEW). |
+| KAT coverage | **Fixed** (`ff76859`): 17 direct known answers on whole bodies in `jws/lemmas/DirectKats.antt` — `check`, `decode`, `signing_input`, `sig` and `protected_nonce` of a real driver-signed body, and short bodies' R4/R6/R8 answers and nonce classes — each by `refl`; two wrong expectations were checked to be refused (in a disposable copy). The README round-trip row now states the executable check's narrower scope. |
+
+The driver is unchanged by these commits (josecli `abaf3354…`, rebuilt at `ff76859`); the suites'
+results stand. Both output bases are left for the orchestrator.
+

@@ -1,12 +1,12 @@
 # Handoff (workstream C)
 
-**Last result (20 Dec 2026, 19:52 UTC).** rattle-jose `3dd7bf5`, rattle-sha2 `sha256` `bdeba18`,
+**Last result (20 Dec 2026, 20:10 UTC).** rattle-jose `ff76859` (driver unchanged since `3dd7bf5`), rattle-sha2 `sha256` `cd39a31` (code as at `bdeba18`),
 rattle-http/shared `fbe939b`; `tools/b build //cli:josecli` exits 0; josecli SHA-256
 `abaf3354dfdf47d37b1a55389eb65e686043117899c0479b22740a1542c90fd4`. Tests, all 0 failures: b64
 67,316; pem 1,485; json PASS (4,000 documents/seed, 1,814 write_text); thumbprint 90; rfc9964 12;
 sign 347 requests; protocol 146 malformed + 5 non-UTF-8 + 21 groups; jws 905 cases (seed 1 3,764
 checks, seed 2 3,744); interop 75 signatures, 30 round trips, 520 checks. C-CR1–C-CR4 approved as
-CR-7 (rattle-http `757b1c9`). C-R3 (narrow re-review) not run.
+CR-7 (rattle-http `757b1c9`). C-R3 (the orchestrator's narrow re-review): "Conforms with changes"; its changes are made (docs/REVIEWS.md "C-R3").
 
 **State (20 Dec 2026).** Every C crate builds with its proofs and is linked by the proved driver
 `cli/josecli`; all tests pass (README "Claims"). The phase-1 exit criteria are recorded in
