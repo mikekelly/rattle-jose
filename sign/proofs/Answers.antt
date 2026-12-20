@@ -1,0 +1,36 @@
+-- The goal of `sign_jws` that the tactic leaves: a successful signature gives the wrapper's
+-- Sign entry over P ‖ "." ‖ Q and the twin's body around P, Q and its base64url.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Answers ⦃this_target : ThisTarget⦄ where
+
+from Rattle.jose_sign.crate.needs use sign_jws-returns-clause-signed-goal
+use Rattle.jose_sign.specs.Sign as twin
+from Rattle.jose_b64.specs.Rfc4648 use encode_url
+from RattleGenerated.Prelude use List, ℕ, ◌≡◌, inl, inr
+from std.Path use ap, sym, ◌∙◌
+
+pub sign_jws-returns-clause-signed {𝓁} : sign_jws-returns-clause-signed-goal {𝓁}
+sign_jws-returns-clause-signed known b hb =
+  let pk : known.as_slice.result.now ≡ known.args.k.now =
+    known.as_slice.ensures.value ∙ known.to_vec-public.ensures.value ∙ known.public_key.ensures.value in
+  let hd : known.as_slice-2.result.now ≡ twin.header known.args.k.now known.args.nonce.now known.args.url.now known.args.key.now =
+    known.as_slice-2.ensures.value ∙ known.header-h.ensures.value
+      ∙ ap (λ x. twin.header x known.args.nonce.now known.args.url.now known.args.key.now) pk in
+  let pe : known.encode_url-p.result ≡ twin.protected known.args.k.now known.args.nonce.now known.args.url.now known.args.key.now =
+    known.encode_url-p.ensures.value ∙ ap encode_url hd in
+  let qe : known.encode_url-q.result ≡ encode_url known.args.payload.now = known.encode_url-q.ensures.value in
+  elim known.match-sign_jws.branch [
+      inl way ↦
+        let sg = known.sign_jws.ensures.signed way.in-Ok.field-0 way.in-Ok.is in
+        ( way.in-Ok.field-0
+        , grind (sg.1, pe, qe, known.as_slice-3.ensures.value, known.as_slice-4.ensures.value)
+        , grind (hb, way.value-2-is, way.serialize.ensures.value, way.as_slice-in-Ok-2.ensures.value,
+            way.as_slice-in-Ok-3.ensures.value, way.as_slice-in-Ok-4.ensures.value, way.encode_url-sb.ensures.value,
+            way.as_slice-in-Ok.ensures.value, way.to_vec.ensures.value, pe, qe)
+        )
+    | inr way ↦ elim way.match-sign_jws-in-Err.branch [
+          inl w ↦ absurd (grind (hb, way.value-2-is, w.value-is))
+        | inr w ↦ absurd (grind (hb, way.value-2-is, w.value-is))
+        ]
+    ]

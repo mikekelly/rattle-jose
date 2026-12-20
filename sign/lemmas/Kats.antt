@@ -1,0 +1,55 @@
+-- Known answers of the twin, each proved by `refl`. The expected bytes were written by
+-- Python (base64, and the escaping rule of write_text), not by the twin.
+
+from RattleGenerated.Prelude use [], false, refl, true, ◌∷◌, ◌≡◌
+from native.List use replicate
+from Rattle.jose_sign.specs.Sign use admissible, header, protected, serialize
+from Rattle.jose_sign.types use Jwk, Kid
+
+-- {"alg":"ML-DSA-65","nonce":"n","url":"u","jwk":{"kty":"AKP","alg":"ML-DSA-65","pub":"AAEC"}}
+pub kat-header-jwk : header [ 0, 1, 2 ] [ 110 ] [ 117 ] Jwk ≡ [ 123, 34, 97, 108, 103, 34, 58, 34, 77, 76, 45, 68, 83, 65, 45, 54, 53, 34, 44, 34, 110, 111, 110, 99, 101, 34, 58, 34, 110, 34, 44, 34, 117, 114, 108, 34, 58, 34, 117, 34, 44, 34, 106, 119, 107, 34, 58, 123, 34, 107, 116, 121, 34, 58, 34, 65, 75, 80, 34, 44, 34, 97, 108, 103, 34, 58, 34, 77, 76, 45, 68, 83, 65, 45, 54, 53, 34, 44, 34, 112, 117, 98, 34, 58, 34, 65, 65, 69, 67, 34, 125, 125 ]
+kat-header-jwk = refl
+
+-- {"alg":"ML-DSA-65","nonce":"n","url":"u","kid":"k\\"\\u0001"}
+pub kat-header-kid : header [ 0, 1, 2 ] [ 110 ] [ 117 ] (Kid [ 107, 34, 1 ]) ≡ [ 123, 34, 97, 108, 103, 34, 58, 34, 77, 76, 45, 68, 83, 65, 45, 54, 53, 34, 44, 34, 110, 111, 110, 99, 101, 34, 58, 34, 110, 34, 44, 34, 117, 114, 108, 34, 58, 34, 117, 34, 44, 34, 107, 105, 100, 34, 58, 34, 107, 92, 34, 92, 117, 48, 48, 48, 49, 34, 125 ]
+kat-header-kid = refl
+
+-- P of the jwk header
+pub kat-protected : protected [ 0, 1, 2 ] [ 110 ] [ 117 ] Jwk ≡ [ 101, 121, 74, 104, 98, 71, 99, 105, 79, 105, 74, 78, 84, 67, 49, 69, 85, 48, 69, 116, 78, 106, 85, 105, 76, 67, 74, 117, 98, 50, 53, 106, 90, 83, 73, 54, 73, 109, 52, 105, 76, 67, 74, 49, 99, 109, 119, 105, 79, 105, 74, 49, 73, 105, 119, 105, 97, 110, 100, 114, 73, 106, 112, 55, 73, 109, 116, 48, 101, 83, 73, 54, 73, 107, 70, 76, 85, 67, 73, 115, 73, 109, 70, 115, 90, 121, 73, 54, 73, 107, 49, 77, 76, 85, 82, 84, 81, 83, 48, 50, 78, 83, 73, 115, 73, 110, 66, 49, 89, 105, 73, 54, 73, 107, 70, 66, 82, 85, 77, 105, 102, 88, 48 ]
+kat-protected = refl
+
+-- {"protected":"P","payload":"","signature":"S"}
+pub kat-serialize : serialize [ 80 ] [] [ 83 ] ≡ [ 123, 34, 112, 114, 111, 116, 101, 99, 116, 101, 100, 34, 58, 34, 80, 34, 44, 34, 112, 97, 121, 108, 111, 97, 100, 34, 58, 34, 34, 44, 34, 115, 105, 103, 110, 97, 116, 117, 114, 101, 34, 58, 34, 83, 34, 125 ]
+kat-serialize = refl
+
+pub kat-admissible : admissible [ 0, 1, 2 ] [ 110 ] [ 117 ] Jwk [] ≡ true
+kat-admissible = refl
+
+-- a kid that is not UTF-8 (a lone continuation byte)
+pub kat-bad-kid : admissible [ 0, 1, 2 ] [ 110 ] [ 117 ] (Kid [ 128 ]) [] ≡ false
+kat-bad-kid = refl
+
+-- a nonce of 256 bytes is admitted, of 257 refused
+pub kat-nonce-256 : admissible [ 0, 1, 2 ] (replicate 256 97) [ 117 ] Jwk [] ≡ true
+unfolding replicate
+kat-nonce-256 = refl
+
+pub kat-nonce-257 : admissible [ 0, 1, 2 ] (replicate 257 97) [ 117 ] Jwk [] ≡ false
+unfolding replicate
+kat-nonce-257 = refl
+
+-- a payload of 12,289 bytes is refused
+pub kat-payload-12289 : admissible [ 0, 1, 2 ] [ 110 ] [ 117 ] Jwk (replicate 12289 0) ≡ false
+unfolding replicate
+kat-payload-12289 = refl
+
+-- a full-size key (1,952 bytes, 2,603 characters of base64url) is admitted with short texts, but
+-- not with a nonce and a url of 256 control bytes each (6 bytes each when escaped): the header
+-- passes 4,096 bytes
+pub kat-header-full : admissible (replicate 1952 0) [ 110 ] [ 117 ] Jwk [] ≡ true
+unfolding replicate
+kat-header-full = refl
+
+pub kat-header-long : admissible (replicate 1952 0) (replicate 256 1) (replicate 256 1) Jwk [] ≡ false
+unfolding replicate
+kat-header-long = refl

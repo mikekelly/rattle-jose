@@ -1,0 +1,4 @@
+-- The twin of the client's JWS (specs/Sign.antt), which the contracts of src/ cite.
+pub mod Sign
+pub use Rattle.jose_sign.specs.Sign as Sign
+pub mod Lemmas

@@ -1,0 +1,15 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+# The client's JWS signing (RFC 7515 flattened JSON serialization, rattle-http PROFILE.md "JOSE
+# profile"): the twin (specs/Sign.antt: the protected header, P, Q and the body), and
+# `sign_jws`, proved to build exactly the twin's body around one call of the I1 wrapper.
+rattle_library(
+    name = "jose_sign",
+    deps = [
+        "//b64:jose_b64",
+        "//json:jose_json",
+        "@rattle//library/std",
+        "@rattle_http_shared//rattle_http_shared",
+    ],
+    visibility = ["//visibility:public"],
+)

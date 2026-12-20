@@ -1,0 +1,103 @@
+-- The client's JWS (RFC 7515 §7.2.2 flattened JSON serialization, RFC 8555 §6.2, RFC 9964 §2)
+-- as rattle-http PROFILE.md "JOSE profile" fixes it, written from those texts: the protected
+-- header's bytes, its base64url P, the payload's base64url Q, the body around P, Q and the
+-- signature's base64url S, and the inputs that `sign_jws` accepts.
+--
+-- The header has the members `alg`, `nonce`, `url` and one of `jwk` or `kid`, in that order and
+-- with no whitespace; `alg` is "ML-DSA-65"; the jwk is the AKP key (RFC 9964 §6)
+-- {"kty":"AKP","alg":"ML-DSA-65","pub":"<base64url of the public key>"}. The strings are written
+-- by jose_json's `write_text` (minimal escaping). The signature is over P ‖ "." ‖ Q (RFC 7515
+-- §5.1 step 5), which the shared crate's wrapper builds (`specs.msg.jws`).
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use Bool, List, [], false, leb, length, true, ℕ, ◌&&◌, ◌++◌, ◌∷◌
+from Rattle.jose_sign.types use Jwk, Kid, SignKey
+from Rattle.jose_b64.specs.Rfc4648 use encode_url
+from Rattle.jose_json.specs.Rfc8259 use utf8_ok, write_text
+
+-- ---- Limits (PROFILE.md "Size limits")
+
+-- nonce, url and kid: at most 256 bytes each (the url limit is the verifier's)
+abbrev pub max_text : ℕ
+max_text = 256
+
+-- the payload's bytes (16,384 base64url characters)
+abbrev pub max_payload : ℕ
+max_payload = 12288
+
+-- the protected header's bytes
+abbrev pub max_header : ℕ
+max_header = 4096
+
+-- ---- Fixed text
+
+-- `{"alg":"ML-DSA-65","nonce":`
+abbrev pub open_alg_nonce : List ℕ
+open_alg_nonce = [ 123, 34, 97, 108, 103, 34, 58, 34, 77, 76, 45, 68, 83, 65, 45, 54, 53, 34, 44, 34, 110, 111, 110, 99, 101, 34, 58 ]
+
+-- `,"url":`
+abbrev pub url_tag : List ℕ
+url_tag = [ 44, 34, 117, 114, 108, 34, 58 ]
+
+-- `,"jwk":{"kty":"AKP","alg":"ML-DSA-65","pub":"`
+abbrev pub jwk_tag : List ℕ
+jwk_tag = [ 44, 34, 106, 119, 107, 34, 58, 123, 34, 107, 116, 121, 34, 58, 34, 65, 75, 80, 34, 44, 34, 97, 108, 103, 34, 58, 34, 77, 76, 45, 68, 83, 65, 45, 54, 53, 34, 44, 34, 112, 117, 98, 34, 58, 34 ]
+
+-- `"}}`: the end of `pub`, of the jwk and of the header
+abbrev pub jwk_end : List ℕ
+jwk_end = [ 34, 125, 125 ]
+
+-- `,"kid":`
+abbrev pub kid_tag : List ℕ
+kid_tag = [ 44, 34, 107, 105, 100, 34, 58 ]
+
+-- `{"protected":"`
+abbrev pub protected_tag : List ℕ
+protected_tag = [ 123, 34, 112, 114, 111, 116, 101, 99, 116, 101, 100, 34, 58, 34 ]
+
+-- `","payload":"`
+abbrev pub payload_tag : List ℕ
+payload_tag = [ 34, 44, 34, 112, 97, 121, 108, 111, 97, 100, 34, 58, 34 ]
+
+-- `","signature":"`
+abbrev pub signature_tag : List ℕ
+signature_tag = [ 34, 44, 34, 115, 105, 103, 110, 97, 116, 117, 114, 101, 34, 58, 34 ]
+
+-- `"}`
+abbrev pub body_end : List ℕ
+body_end = [ 34, 125 ]
+
+-- ---- The protected header
+
+-- The member that names the key: the AKP jwk of the public key `pub`, or the account URL `kid`.
+abbrev pub key_member : List ℕ → SignKey → List ℕ
+key_member pk Jwk = jwk_tag ++ (encode_url pk ++ jwk_end)
+key_member pk (Kid kid) = kid_tag ++ (write_text kid ++ [ 125 ])
+
+abbrev pub header : List ℕ → List ℕ → List ℕ → SignKey → List ℕ
+header pk nonce url key =
+  open_alg_nonce ++ (write_text nonce ++ (url_tag ++ (write_text url ++ key_member pk key)))
+
+-- P: the protected header's base64url.
+abbrev pub protected : List ℕ → List ℕ → List ℕ → SignKey → List ℕ
+protected pk nonce url key = encode_url (header pk nonce url key)
+
+-- ---- The body
+
+abbrev pub serialize : List ℕ → List ℕ → List ℕ → List ℕ
+serialize p q s = protected_tag ++ (p ++ (payload_tag ++ (q ++ (signature_tag ++ (s ++ body_end)))))
+
+-- ---- What `sign_jws` accepts
+
+-- A text member's value: well-formed UTF-8 of at most `max_text` bytes.
+abbrev pub text_ok : List ℕ → Bool
+text_ok s = utf8_ok s && leb (length s) max_text
+
+abbrev pub key_ok : SignKey → Bool
+key_ok Jwk = true
+key_ok (Kid kid) = text_ok kid
+
+abbrev pub admissible : List ℕ → List ℕ → List ℕ → SignKey → List ℕ → Bool
+admissible pk nonce url key payload =
+  text_ok nonce && text_ok url && key_ok key && leb (length payload) max_payload
+    && leb (length (header pk nonce url key)) max_header

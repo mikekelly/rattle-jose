@@ -1,0 +1,171 @@
+//! The client's JWS signing (rattle-http PROFILE.md "JOSE profile"): `sign_jws` builds the
+//! protected header, P, Q and the flattened JSON body of the twin `specs/Sign.antt` around
+//! exactly one call of the shared crate's I1 wrapper `sig::sign_jws` (INTERFACES.md I1), which
+//! signs P ‖ "." ‖ Q and records the operation's Sign entry. Inputs outside the profile are
+//! refused before anything is signed or recorded.
+
+#![targets("x86_64-linux")]
+
+use rattle_http_shared::keys::{AccountKey, Rnd32};
+use rattle_http_shared::sig::{self, CryptoLog};
+use rattle_http_shared::SignError;
+
+ghost { use Rattle.jose_sign.specs.Sign as twin };
+ghost { use Rattle.rattle_http_shared.specs.Sig as ssig };
+ghost { use Rattle.rattle_http_shared.specs.Msg as msg };
+ghost { use Rattle.rattle_http_shared.types as shared };
+ghost { from Rattle.jose_b64.specs.Rfc4648 use encode_url };
+
+/// How the header names the account key: by the AKP `jwk` of its public key (newAccount), or
+/// by the account URL `kid` (every other request; RFC 8555 §6.2).
+#[derive(Drop)]
+pub enum SignKey {
+    Jwk,
+    Kid(Vec<u8>),
+}
+
+/// Why `sign_jws` gave no body.
+#[derive(Drop)]
+pub enum SignJwsError {
+    /// The inputs are outside the profile (`twin.admissible` is false): nothing was signed or
+    /// recorded.
+    Refused,
+    /// The operation's log was full: nothing was signed or recorded.
+    LogFull,
+    /// The wrapper failed to sign, and recorded its failed Sign entry.
+    Signing(SignError),
+}
+
+/// The longest nonce, url or kid, in bytes.
+pub const MAX_TEXT: usize = 256;
+/// The longest payload, in bytes.
+pub const MAX_PAYLOAD: usize = 12288;
+/// The longest protected header, in bytes.
+pub const MAX_HEADER: usize = 4096;
+
+/// Signs `payload` for the account key `k` as a flattened JWS whose protected header holds
+/// `nonce`, `url` and `key`, with the signing randomness `rnd`, recording the signature in `log`.
+/// The wrapper is partial, so the contract is for calls that return.
+#[partial]
+pub fn sign_jws(
+    log: &mut CryptoLog,
+    k: &AccountKey,
+    nonce: &[u8],
+    url: &[u8],
+    key: &SignKey,
+    payload: &[u8],
+    rnd: Rnd32,
+) -> Result<Vec<u8>, SignJwsError>
+    ensures id { log.new.id ≡ log.old.id }
+    ensures refused {
+        (result ≡ Err types.Refused) ↔ (twin.admissible k.now nonce.now url.now key.now payload.now ≡ false)
+    }
+    ensures kept_refused { result ≡ Err types.Refused → log.new.entries ≡ log.old.entries }
+    ensures full {
+        (result ≡ Err types.LogFull)
+        ↔ ((twin.admissible k.now nonce.now url.now key.now payload.now ≡ true) × (shared.LOG_LIMIT ≤ length log.old.entries))
+    }
+    ensures kept_full { result ≡ Err types.LogFull → log.new.entries ≡ log.old.entries }
+    ensures failed {
+        (e : shared.SignError) → result ≡ Err (types.Signing e)
+        → log.new.entries ≡ log.old.entries
+            ++ [ ssig.entry shared.Sign shared.Jws k.now
+                   (msg.jws (twin.protected k.now nonce.now url.now key.now) (encode_url payload.now)) [] false ]
+    }
+    ensures signed {
+        (b : List ℕ) → result ≡ Ok b
+        → (s : List ℕ)
+          × (log.new.entries ≡ log.old.entries
+              ++ [ ssig.entry shared.Sign shared.Jws k.now
+                     (msg.jws (twin.protected k.now nonce.now url.now key.now) (encode_url payload.now)) s true ])
+          × (b ≡ twin.serialize (twin.protected k.now nonce.now url.now key.now) (encode_url payload.now) (encode_url s))
+    }
+{
+    let public = k.public_key().to_vec();
+    if !(text_ok(nonce) && text_ok(url) && key_ok(key) && payload.len() <= MAX_PAYLOAD) {
+        return Err(SignJwsError::Refused);
+    }
+    let h = header(public.as_slice(), nonce, url, key);
+    if h.len() > MAX_HEADER {
+        return Err(SignJwsError::Refused);
+    }
+    let p = jose_b64::encode_url(h.as_slice());
+    let q = jose_b64::encode_url(payload);
+    match sig::sign_jws(log, k, p.as_slice(), q.as_slice(), rnd) {
+        Ok(s) => {
+            let sb = jose_b64::encode_url(s.to_vec().as_slice());
+            Ok(serialize(p.as_slice(), q.as_slice(), sb.as_slice()))
+        }
+        Err(SignError::LogFull) => Err(SignJwsError::LogFull),
+        Err(e) => Err(SignJwsError::Signing(e)),
+    }
+}
+
+/// Adds `bytes` to the end of `out`.
+#[total]
+fn append(out: &mut Vec<u8>, bytes: &[u8])
+    ensures { out.new ≡ out.old ++ bytes.now }
+{
+    for &b in bytes {
+        out.push(b);
+    }
+}
+
+/// Whether `s` may be a nonce, url or kid: well-formed UTF-8 of at most `MAX_TEXT` bytes.
+#[total]
+fn text_ok(s: &[u8]) -> bool
+    ensures { result ≡ twin.text_ok s.now }
+{
+    jose_json::utf8_ok(s) && s.len() <= MAX_TEXT
+}
+
+#[total]
+fn key_ok(key: &SignKey) -> bool
+    ensures { result ≡ twin.key_ok key.now }
+{
+    match key {
+        SignKey::Jwk => true,
+        SignKey::Kid(kid) => text_ok(kid.as_slice()),
+    }
+}
+
+/// The protected header's bytes.
+#[total]
+pub fn header(public: &[u8], nonce: &[u8], url: &[u8], key: &SignKey) -> Vec<u8>
+    ensures { result ≡ twin.header public.now nonce.now url.now key.now }
+{
+    let mut out: Vec<u8> = Vec::new();
+    append(&mut out, b"{\"alg\":\"ML-DSA-65\",\"nonce\":");
+    append(&mut out, jose_json::write_text(nonce).as_slice());
+    append(&mut out, b",\"url\":");
+    append(&mut out, jose_json::write_text(url).as_slice());
+    match key {
+        SignKey::Jwk => {
+            append(&mut out, b",\"jwk\":{\"kty\":\"AKP\",\"alg\":\"ML-DSA-65\",\"pub\":\"");
+            append(&mut out, jose_b64::encode_url(public).as_slice());
+            append(&mut out, b"\"}}");
+        }
+        SignKey::Kid(kid) => {
+            append(&mut out, b",\"kid\":");
+            append(&mut out, jose_json::write_text(kid.as_slice()).as_slice());
+            out.push(125);
+        }
+    }
+    out
+}
+
+/// The flattened JSON body around P, Q and S.
+#[total]
+pub fn serialize(p: &[u8], q: &[u8], s: &[u8]) -> Vec<u8>
+    ensures { result ≡ twin.serialize p.now q.now s.now }
+{
+    let mut out: Vec<u8> = Vec::new();
+    append(&mut out, b"{\"protected\":\"");
+    append(&mut out, p);
+    append(&mut out, b"\",\"payload\":\"");
+    append(&mut out, q);
+    append(&mut out, b"\",\"signature\":\"");
+    append(&mut out, s);
+    append(&mut out, b"\"}");
+    out
+}
