@@ -1,16 +1,19 @@
-"""The planted bugs of jose_json (docs/PROOFS.md, "JSON"), as exact patches: applies bug N to
-the working tree, or lists them.
+"""The planted bugs of jose_json (docs/PROOFS.md, "JSON"), as exact patches; with no argument, lists them.
 
-The checkout is shared, so plant in place only under the marker (tasks/COMMON.md):
+Apply bug N to a DISPOSABLE copy of the repository (CONVENTIONS.md, "Twins, mutation and planted
+bugs"); the shared checkout is refused:
 
-    echo J > PLANTING
-    python3 -I tests/mutations_json.py N
-    tools/b build //json:jose_json            # the verdict: must fail (or the KATs must)
-    ...                                       # optionally the tests, on a build without proofs
-    git checkout -- json/ && git status --short json/
-    rm PLANTING
+    git worktree add --detach ../rattle-jose-plant HEAD && cp user.bazelrc ../rattle-jose-plant/
+    python3 -I tests/mutations_json.py N ../rattle-jose-plant
+    (cd ../rattle-jose-plant && tools/b build //json:jose_json)      # must fail: record what refuses it
+    (cd ../rattle-jose-plant && tools/b clean --expunge && bazel shutdown)
+    git worktree remove --force ../rattle-jose-plant
 
 Each replacement must match exactly once, or nothing is written.
+
+(Historical note: this campaign was first measured in place in the shared checkout under a worker's
+marker file, before CONVENTIONS.md's disposable-copy rule was enforced here; every bug was
+re-measured in a disposable copy on 20 Dec 2026 for the final review, recorded in docs/PROOFS.md.)
 """
 
 import pathlib
@@ -53,27 +56,33 @@ BUGS = {
 }
 
 
-def apply(name):
+def disposable(arg, probe):
+    """The disposable copy named on the command line; never the shared checkout."""
+    target = pathlib.Path(arg).resolve()
+    if target == ROOT or not (target / probe).is_file():
+        raise SystemExit(f"DIR must be a disposable copy of the repository, not the shared checkout: {target}")
+    return target
+
+
+def apply(name, target):
     _, patches = BUGS[name]
     texts = {}
     for path, old, new in patches:
-        text = texts.get(path) or (ROOT / path).read_text()
+        text = texts.get(path) or (target / path).read_text()
         if text.count(old) != 1:
             raise SystemExit("bug %s: %d matches in %s" % (name, text.count(old), path))
         texts[path] = text.replace(old, new)
     for path, text in texts.items():
-        (ROOT / path).write_text(text)
+        (target / path).write_text(text)
     print("planted %s: %s" % (name, BUGS[name][0]))
 
 
 def main():
-    if len(sys.argv) != 2 or sys.argv[1] not in BUGS:
+    if len(sys.argv) != 3 or sys.argv[1] not in BUGS:
         for name, (what, _) in BUGS.items():
             print("%-15s %s" % (name, what))
         raise SystemExit(2 if len(sys.argv) > 1 else 0)
-    if (ROOT / "PLANTING").read_text().strip() != "J" if (ROOT / "PLANTING").exists() else True:
-        raise SystemExit("write the marker first: echo J > PLANTING")
-    apply(sys.argv[1])
+    apply(sys.argv[1], disposable(sys.argv[2], "json/src/lib.rt"))
 
 
 if __name__ == "__main__":

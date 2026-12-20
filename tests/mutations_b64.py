@@ -1,16 +1,19 @@
-"""Worker B's planted bugs (docs/PROOFS.md, "base64" and "PEM"), as exact patches: applies bug N
-to the working tree of the shared checkout, in place.
+"""Worker B's planted bugs (docs/PROOFS.md, "base64" and "PEM"), as exact patches.
 
-    echo B > PLANTING                       # the lead does not build while it exists
-    python3 -I tests/mutations_b64.py N
-    tools/b run //b64:jose_b64.dev          # and //pem:jose_pem.dev for the PEM bugs
-    git checkout -- b64 pem && git status --short b64 pem    # restore: clean
-    rm PLANTING
+Apply bug N to a DISPOSABLE copy of the repository (CONVENTIONS.md, "Twins, mutation and planted
+bugs"); the shared checkout is refused:
 
-Each replacement must match exactly once, or nothing is written. Every bug is expected to be
-refused by the crate's trial: by a goal the tactic no longer proves (the code no longer
-computes the twin), or by a known answer or an exactness lemma (a twin bug made consistent in
-the code, so that only the twin's own evidence can notice).
+    git worktree add --detach ../rattle-jose-plant HEAD && cp user.bazelrc ../rattle-jose-plant/
+    python3 -I tests/mutations_b64.py N ../rattle-jose-plant
+    (cd ../rattle-jose-plant && tools/b build //b64:jose_b64 //pem:jose_pem)      # must fail: record what refuses it
+    (cd ../rattle-jose-plant && tools/b clean --expunge && bazel shutdown)
+    git worktree remove --force ../rattle-jose-plant
+
+Each replacement must match exactly once, or nothing is written.
+
+(Historical note: this campaign was first measured in place in the shared checkout under a worker's
+marker file, before CONVENTIONS.md's disposable-copy rule was enforced here; every bug was
+re-measured in a disposable copy on 20 Dec 2026 for the final review, recorded in docs/PROOFS.md.)
 """
 
 import pathlib
@@ -67,19 +70,28 @@ BUGS = {
 }
 
 
+def disposable(arg, probe):
+    """The disposable copy named on the command line; never the shared checkout."""
+    target = pathlib.Path(arg).resolve()
+    if target == ROOT or not (target / probe).is_file():
+        raise SystemExit(f"DIR must be a disposable copy of the repository, not the shared checkout: {target}")
+    return target
+
+
 def main():
-    if len(sys.argv) != 2 or sys.argv[1] not in BUGS:
-        raise SystemExit(f"usage: mutations_b64.py N, N one of {list(BUGS)}")
+    if len(sys.argv) != 3 or sys.argv[1] not in BUGS:
+        raise SystemExit(f"usage: mutations_b64.py N DIR, N one of {list(BUGS)}")
+    target = disposable(sys.argv[2], "b64/src/lib.rt")
     name, patches = BUGS[sys.argv[1]]
     texts = {}
     for path, old, new in patches:
-        text = texts.get(path) or (ROOT / path).read_text()
+        text = texts.get(path) or (target / path).read_text()
         if text.count(old) != 1:
             raise SystemExit(f"bug {sys.argv[1]}: the text to replace occurs {text.count(old)} times in {path}")
         texts[path] = text.replace(old, new)
     for path, text in texts.items():
-        (ROOT / path).write_text(text)
-    print(f"planted bug {sys.argv[1]}: {name}")
+        (target / path).write_text(text)
+    print(f"planted bug {sys.argv[1]} in {target}: {name}")
 
 
 if __name__ == "__main__":
