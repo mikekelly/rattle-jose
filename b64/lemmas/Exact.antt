@@ -169,3 +169,113 @@ pub decode_url-exact : (s x : List ℕ) → Bytes x → (decode_url s ≡ Some x
 decode_url-exact s x h =
     ( λ d. encode_url-decode_url s x d
     , λ e. subst (λ t. decode_url t ≡ Some x) e (decode_url-encode_url x h) )
+
+-- ── Exactness, standard form ────────────────────────────────────────────────────────────────
+
+-- The padded encoding of a non-empty string is not empty.
+encode_std-cons : (d : ℕ) (r : List ℕ) → (e : ℕ) × (t : List ℕ) × (encode_std (d ∷ r) ≡ e ∷ t)
+encode_std-cons d [] = (sym false (d / 4), _, refl)
+encode_std-cons d (d1 ∷ []) = (sym false (d / 4), _, refl)
+encode_std-cons d (d1 ∷ (d2 ∷ r)) = (sym false (d / 4), _, refl)
+
+-- A group of four followed by more text is a full group.
+more-cons : (c0 c1 c2 c3 : ℕ) (t : List ℕ) (e : ℕ) (t1 : List ℕ) → t ≡ e ∷ t1 → (o : Option (List ℕ))
+    → more_std c0 c1 c2 c3 t o ≡ cat (group4 false c0 c1 c2 c3) o
+more-cons c0 c1 c2 c3 t e t1 p o =
+    subst (λ z. more_std c0 c1 c2 c3 z o ≡ cat (group4 false c0 c1 c2 c3) o) (flip p) refl
+
+std-fwd-more : (a b c : ℕ) (rest : List ℕ) → a < 256 → b < 256 → c < 256
+    → decode_std (encode_std rest) ≡ Some rest
+    → decode_std (encode_std (a ∷ (b ∷ (c ∷ rest)))) ≡ Some (a ∷ (b ∷ (c ∷ rest)))
+std-fwd-more a b c [] ha hb hc ih =
+    let step : decode_std (encode_std (a ∷ (b ∷ (c ∷ []))))
+          ≡ cond (eqb (sym false (c % 64)) PAD)
+              (cond (eqb (sym false (b % 16 * 4 + c / 64)) PAD)
+                 (group2 false (sym false (a / 4)) (sym false (a % 4 * 16 + b / 16)))
+                 (group3 false (sym false (a / 4)) (sym false (a % 4 * 16 + b / 16)) (sym false (b % 16 * 4 + c / 64))))
+              (group4 false (sym false (a / 4)) (sym false (a % 4 * 16 + b / 16)) (sym false (b % 16 * 4 + c / 64)) (sym false (c % 64)))
+          = refl in
+    step ∙ rw (sym-not-pad false (c % 64) (omega hc)) (fwd4 false a b c ha hb hc)
+std-fwd-more a b c (d ∷ r) ha hb hc ih =
+    let k = encode_std-cons d r in
+    let s0 = sym false (a / 4) in
+    let s1 = sym false (a % 4 * 16 + b / 16) in
+    let s2 = sym false (b % 16 * 4 + c / 64) in
+    let s3 = sym false (c % 64) in
+    let m : more_std s0 s1 s2 s3 (encode_std (d ∷ r)) (decode_std (encode_std (d ∷ r)))
+          ≡ cat (group4 false s0 s1 s2 s3) (decode_std (encode_std (d ∷ r))) =
+        more-cons s0 s1 s2 s3 (encode_std (d ∷ r)) k.0 k.1 k.2 (decode_std (encode_std (d ∷ r))) in
+    m ∙ rw (fwd4 false a b c ha hb hc, ih) refl
+
+pub decode_std-encode_std : (x : List ℕ) → Bytes x → decode_std (encode_std x) ≡ Some x
+decode_std-encode_std [] h = refl
+decode_std-encode_std (a ∷ []) h = fwd2 false a (h 0 a refl)
+decode_std-encode_std (a ∷ (b ∷ [])) h =
+    let ha : a < 256 = h 0 a refl in
+    let hb : b < 256 = h 1 b refl in
+    let step : decode_std (encode_std (a ∷ (b ∷ [])))
+          ≡ cond (eqb (sym false (b % 16 * 4)) PAD)
+              (group2 false (sym false (a / 4)) (sym false (a % 4 * 16 + b / 16)))
+              (group3 false (sym false (a / 4)) (sym false (a % 4 * 16 + b / 16)) (sym false (b % 16 * 4)))
+          = refl in
+    step ∙ rw (sym-not-pad false (b % 16 * 4) (omega hb)) (fwd3 false a b ha hb)
+decode_std-encode_std (a ∷ (b ∷ (c ∷ rest))) h =
+    std-fwd-more a b c rest (h 0 a refl) (h 1 b refl) (h 2 c refl)
+      (decode_std-encode_std rest (λ i v e. h (suc (suc (suc i))) v e))
+
+last-at : (c0 c1 c2 c3 : ℕ) (p3 p2 : Bool) → eqb c3 PAD ≡ p3 → eqb c2 PAD ≡ p2 → (x : List ℕ)
+    → cond p3 (cond p2 (group2 false c0 c1) (group3 false c0 c1 c2)) (group4 false c0 c1 c2 c3) ≡ Some x
+    → encode_std x ≡ c0 ∷ (c1 ∷ (c2 ∷ (c3 ∷ [])))
+last-at c0 c1 c2 c3 true true e3 e2 x h =
+    let k = inv2 false c0 c1 x h in
+    let q2 : PAD ≡ c2 = flip (eqb-true c2 PAD e2) in
+    let q3 : PAD ≡ c3 = flip (eqb-true c3 PAD e3) in
+    ap encode_std k.1 ∙ (ap (λ t. t ++ [ PAD, PAD ]) k.2 ∙ ap (λ t. c0 ∷ (c1 ∷ (t ∷ (PAD ∷ [])))) q2
+      ∙ ap (λ t. c0 ∷ (c1 ∷ (c2 ∷ (t ∷ [])))) q3)
+last-at c0 c1 c2 c3 true false e3 e2 x h =
+    let k = inv3 false c0 c1 c2 x h in
+    let q3 : PAD ≡ c3 = flip (eqb-true c3 PAD e3) in
+    ap encode_std k.2 ∙ (ap (λ t. t ++ [ PAD ]) k.3 ∙ ap (λ t. c0 ∷ (c1 ∷ (c2 ∷ (t ∷ [])))) q3)
+last-at c0 c1 c2 c3 false p2 e3 e2 x h =
+    let k = inv4 false c0 c1 c2 c3 x h in
+    ap encode_std k.3 ∙ ap (λ t. t ++ []) k.4
+
+std-back : (c0 c1 c2 c3 : ℕ) (rest x : List ℕ) → more_std c0 c1 c2 c3 rest (decode_std rest) ≡ Some x
+    → ((y : List ℕ) → decode_std rest ≡ Some y → encode_std y ≡ rest)
+    → encode_std x ≡ c0 ∷ (c1 ∷ (c2 ∷ (c3 ∷ rest)))
+std-back c0 c1 c2 c3 [] x h ih = last-at c0 c1 c2 c3 (eqb c3 PAD) (eqb c2 PAD) refl refl x h
+std-back c0 c1 c2 c3 (d ∷ r) x h ih =
+    let k = cat-inv (group4 false c0 c1 c2 c3) (decode_std (d ∷ r)) x h in
+    let m = inv4 false c0 c1 c2 c3 k.0 k.2 in
+    let e : x ≡ m.0 ∷ (m.1 ∷ (m.2 ∷ k.1)) = k.4 ∙ ap (λ t. t ++ k.1) m.3 in
+    ap encode_std e
+      ∙ (ap (λ t. t ++ encode_std k.1) m.4 ∙ ap (λ t. c0 ∷ (c1 ∷ (c2 ∷ (c3 ∷ t)))) (ih k.1 k.3))
+
+pub encode_std-decode_std : (s x : List ℕ) → decode_std s ≡ Some x → encode_std x ≡ s
+encode_std-decode_std [] x h = ap encode_std (flip (some-injective [] x h))
+encode_std-decode_std (c0 ∷ []) x h = absurd (none-ne-some x h)
+encode_std-decode_std (c0 ∷ (c1 ∷ [])) x h = absurd (none-ne-some x h)
+encode_std-decode_std (c0 ∷ (c1 ∷ (c2 ∷ []))) x h = absurd (none-ne-some x h)
+encode_std-decode_std (c0 ∷ (c1 ∷ (c2 ∷ (c3 ∷ rest)))) x h =
+    std-back c0 c1 c2 c3 rest x h (encode_std-decode_std rest)
+
+-- RFC 4648 §4 with padding, canonical: decode_std s is Some x exactly when s is the encoding
+-- of the byte string x.
+pub decode_std-exact : (s x : List ℕ) → Bytes x → (decode_std s ≡ Some x) ↔ (encode_std x ≡ s)
+decode_std-exact s x h =
+    ( λ d. encode_std-decode_std s x d
+    , λ e. subst (λ t. decode_std t ≡ Some x) e (decode_std-encode_std x h) )
+
+-- ── Lengths ─────────────────────────────────────────────────────────────────────────────────
+
+pub encode_url-length : (x : List ℕ) → length (encode_url x) ≡ url_length (length x)
+encode_url-length [] = refl
+encode_url-length (a ∷ []) = refl
+encode_url-length (a ∷ (b ∷ [])) = refl
+encode_url-length (a ∷ (b ∷ (c ∷ rest))) = grind (encode_url-length rest)
+
+pub encode_std-length : (x : List ℕ) → length (encode_std x) ≡ std_length (length x)
+encode_std-length [] = refl
+encode_std-length (a ∷ []) = refl
+encode_std-length (a ∷ (b ∷ [])) = refl
+encode_std-length (a ∷ (b ∷ (c ∷ rest))) = grind (encode_std-length rest)
