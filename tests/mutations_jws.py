@@ -1,15 +1,19 @@
 """The planted bugs of jose_jws (docs/PROOFS.md, "JWS"; PLAN.md §8, M1-M3, M7-M9 and more), as
-exact patches: applies bug N to the working tree of the shared checkout, in place.
+exact patches, applied to a DISPOSABLE copy of the repository (CONVENTIONS.md "Twins, mutation and
+planted bugs"): never to the shared checkout, which this script refuses.
 
-    echo B > PLANTING.B                     # worker B's marker; the lead does not build meanwhile
-    python3 -I tests/mutations_jws.py N
-    tools/b build //jws:jose_jws            # the proof
-    # the tests, on a driver built from the planted tree without proofs (an untracked copy of
-    # cli/ whose rule has `proved = False`; never committed): JOSECLI=… tests/jws.py, interop.py
-    git checkout -- jws && git status --short jws      # restore: clean
-    rm PLANTING.B
+    git worktree add --detach ../rattle-jose-plant HEAD     # a sibling, so MODULE.bazel's
+    cp user.bazelrc ../rattle-jose-plant/                   # relative overrides still resolve
+    python3 -I tests/mutations_jws.py N ../rattle-jose-plant
+    (cd ../rattle-jose-plant && tools/b build //jws:jose_jws)          # the proof
+    # the tests, on a driver built there without proofs (`proved = False` on cli's rule, in the
+    # disposable copy only): JOSECLI=../rattle-jose-plant/bazel-bin/cli/josecli tests/jws.py, …
+    (cd ../rattle-jose-plant && tools/b clean --expunge && bazel shutdown)
+    git worktree remove --force ../rattle-jose-plant
 
-Each replacement must match exactly once, or nothing is written.
+Each replacement must match exactly once, or nothing is written. (Bugs M1-M9, LOGFULL, PRIV and
+R6R7 were first measured in place under worker B's marker, before this script required a
+disposable copy; M3b was measured in a disposable copy.)
 """
 
 import pathlib
@@ -48,6 +52,12 @@ BUGS = {
            [(CODE, "    if !same(c.header.url.as_slice(), expected_url) {\n", "    if false {\n")]),
     "M3": ("`kid` and `jwk` both accepted (`key_ref`'s check for a `kid` beside the `jwk` removed)",
            [(CODE, "            if has_member(hfs, b\"kid\") {\n                return None;\n            }\n", "")]),
+    "M3b": ("`kid` and `jwk` both accepted, reaching acceptance: `key_ref`'s check removed (as M3) and "
+            "`header_of`'s count of four relaxed to admit exactly the five-member header with both a "
+            "`jwk` and a `kid`",
+            [(CODE, "            if has_member(hfs, b\"kid\") {\n                return None;\n            }\n", ""),
+             (CODE, "    if hfs.len() != 4 {\n        return None;\n    }\n",
+              "    if hfs.len() != 4 && !(hfs.len() == 5 && has_member(hfs, b\"jwk\") && has_member(hfs, b\"kid\")) {\n        return None;\n    }\n")]),
     "M7": ("`Ok` without its ok entry: the wrapper's verdict ignored",
            [(CODE, "    if !ok {\n        return Err(JwsError::BadSignature);\n    }\n", "    let _ = ok;\n")]),
     "M8a": ("an entry for a different message: the signature checked over P ‖ \".\" with an empty payload",
@@ -78,18 +88,21 @@ BUGS = {
 
 
 def main():
-    if len(sys.argv) != 2 or sys.argv[1] not in BUGS:
-        raise SystemExit(f"usage: mutations_jws.py N, N one of {list(BUGS)}")
+    if len(sys.argv) != 3 or sys.argv[1] not in BUGS:
+        raise SystemExit(f"usage: mutations_jws.py N DIR, N one of {list(BUGS)}, DIR a disposable copy")
+    target = pathlib.Path(sys.argv[2]).resolve()
+    if target == ROOT or not (target / "jws" / "src" / "lib.rt").is_file():
+        raise SystemExit(f"DIR must be a disposable copy of the repository, not the shared checkout: {target}")
     name, patches = BUGS[sys.argv[1]]
     texts = {}
     for path, old, new in patches:
-        text = texts.get(path) or (ROOT / path).read_text()
+        text = texts.get(path) or (target / path).read_text()
         if text.count(old) != 1:
             raise SystemExit(f"bug {sys.argv[1]}: the text to replace occurs {text.count(old)} times in {path}")
         texts[path] = text.replace(old, new)
     for path, text in texts.items():
-        (ROOT / path).write_text(text)
-    print(f"planted bug {sys.argv[1]}: {name}")
+        (target / path).write_text(text)
+    print(f"planted bug {sys.argv[1]} in {target}: {name}")
 
 
 if __name__ == "__main__":
