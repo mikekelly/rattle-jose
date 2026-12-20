@@ -1,0 +1,141 @@
+-- The exactness theorem of the strict PEM twin (docs/PLAN.md §3.2, P3): decode_chain t is
+-- Some ds exactly when ds is a non-empty list of non-empty DERs whose encoding, message after
+-- message, is t. So CRLF, blank lines, text outside the boundaries, other labels, headers,
+-- lines of other lengths, a missing final LF and non-canonical base64 are all refused (D-P1).
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from native.List use length-append, lengths
+from std.List use append_assoc
+from std.Option use none-ne-some, some-injective
+from std.Path use ap, subst, ◌∙◌
+from std.Path use sym as flip
+from Rattle.jose_b64.specs.Rfc4648 use Bytes, PAD, decode_std, encode_std, one, quad, two
+from Rattle.jose_b64.specs.Rfc4648 use sym as chr
+from Rattle.jose_b64.specs.Lemmas.Exact use decode_std-encode_std
+from Rattle.jose_pem.specs.Rfc7468 use
+    AllBytes, BEGIN, DASH, END, LF, accept, all_full, body, body_step, cons_der, decode_chain, encode_cert,
+    encode_chain, filled, full, lines, parse, parse_f, same, wrap
+
+-- ── No `-` and no LF in base64 ──────────────────────────────────────────────────────────────
+
+pub Clean : List ℕ → Type 0
+Clean [] = ⊤
+Clean (c ∷ r) = (eqb c DASH ≡ false) × (eqb c LF ≡ false) × Clean r
+
+clean-append : (a b : List ℕ) → Clean a → Clean b → Clean (a ++ b)
+unfolding Clean
+clean-append [] b ca cb = cb
+clean-append (c ∷ r) b ca cb = (ca.0, ca.1, clean-append r b ca.2 cb)
+
+chr-dash : (v : ℕ) → eqb (chr false v) DASH ≡ false
+chr-dash v = grind
+
+chr-lf : (v : ℕ) → eqb (chr false v) LF ≡ false
+chr-lf v = grind
+
+clean-chr : (v : ℕ) (r : List ℕ) → Clean r → Clean (chr false v ∷ r)
+unfolding Clean
+clean-chr v r h = (chr-dash v, chr-lf v, h)
+
+clean-pad : (r : List ℕ) → Clean r → Clean (PAD ∷ r)
+unfolding Clean
+clean-pad r h = (refl, refl, h)
+
+clean-nil : Clean []
+unfolding Clean
+clean-nil = tt
+
+pub clean-encode_std : (x : List ℕ) → Clean (encode_std x)
+clean-encode_std [] = clean-nil
+clean-encode_std (a ∷ []) =
+    clean-chr (a / 4) _ (clean-chr (a % 4 * 16) _ (clean-pad _ (clean-pad [] clean-nil)))
+clean-encode_std (a ∷ (b ∷ [])) =
+    clean-chr (a / 4) _ (clean-chr (a % 4 * 16 + b / 16) _ (clean-chr (b % 16 * 4) _ (clean-pad [] clean-nil)))
+clean-encode_std (a ∷ (b ∷ (c ∷ rest))) =
+    clean-chr (a / 4) _ (clean-chr (a % 4 * 16 + b / 16) _ (clean-chr (b % 16 * 4 + c / 64) _
+      (clean-chr (c % 64) (encode_std rest) (clean-encode_std rest))))
+
+-- ── Reading back what was written ───────────────────────────────────────────────────────────
+
+wrap-end : (b : Bool) (z : List ℕ) → body (cond b [] [ LF ] ++ (DASH ∷ z)) ≡ ([], DASH ∷ z)
+wrap-end true z = refl
+wrap-end false z = refl
+
+-- The base64 of a wrapped clean text, up to the next `-`, is the text.
+pub body-wrap : (s : List ℕ) (k : ℕ) (z : List ℕ) → Clean s → body (wrap k s ++ (DASH ∷ z)) ≡ (s, DASH ∷ z)
+unfolding Clean
+body-wrap [] k z h = wrap-end (eqb k 0) z
+body-wrap (c ∷ r) k z h =
+    let i0 = body-wrap r 0 z h.2 in
+    let i1 = body-wrap r (k + 1) z h.2 in
+    grind (i0, i1, h.0, h.1)
+
+pub parse-chain : (ds : List (List ℕ)) → AllBytes ds → (f : ℕ) → length (encode_chain ds) ≤ f
+    → parse_f f (encode_chain ds) ≡ Some ds
+parse-chain [] h zero le = refl
+parse-chain [] h (suc f) le = refl
+parse-chain (d ∷ ds) h zero le = absurd (grind (le, lengths, length-append))
+parse-chain (d ∷ ds) h (suc f) le =
+    let rest = encode_chain ds in
+    let dec = decode_std-encode_std d h.0 in
+    let ih = parse-chain ds h.1 f (grind (le, lengths, length-append)) in
+    let s = encode_std d in
+    let b : body (lines s ++ (END ++ rest)) ≡ (s, END ++ rest) =
+        body-wrap s 0 (drop 1 END ++ rest) (clean-encode_std d) in
+    let b1 : body ((lines s ++ END) ++ rest) ≡ (s, END ++ rest) = ap body (append_assoc (lines s) END rest) ∙ b in
+    let step : parse_f (suc f) (encode_chain (d ∷ ds))
+          ≡ cons_der (decode_std (body ((lines s ++ END) ++ rest)).0)
+                     (parse_f f (drop 26 (body ((lines s ++ END) ++ rest)).1)) = refl in
+    let mid = ap (λ p. cons_der (decode_std p.0) (parse_f f (drop 26 p.1))) b1 in
+    let fin : cons_der (decode_std s) (parse_f f rest) ≡ Some (d ∷ ds) = rw (dec, ih) refl in
+    step ∙ (mid ∙ fin)
+
+-- ── Accepting ───────────────────────────────────────────────────────────────────────────────
+
+pub same-true : (a b : List ℕ) → same a b ≡ true → a ≡ b
+same-true [] [] h = refl
+same-true [] (y ∷ q) h = absurd (grind h)
+same-true (x ∷ r) [] h = absurd (grind h)
+same-true (x ∷ r) (y ∷ q) h =
+    let parts : (eqb x y ≡ true) × (same r q ≡ true) = grind h in
+    let xy : x ≡ y = grind (parts.0) in
+    grind (xy, same-true r q parts.1)
+
+pub same-refl : (a : List ℕ) → same a a ≡ true
+same-refl [] = refl
+same-refl (x ∷ r) = grind (same-refl r)
+
+accept-cond : (t : List ℕ) (e ds : List (List ℕ)) (b : Bool) → (filled e && same (encode_chain e) t) ≡ b
+    → cond b (Some e) None ≡ Some ds → (filled ds ≡ true) × (encode_chain ds ≡ t)
+accept-cond t e ds true eq h =
+    let ed : e ≡ ds = some-injective e ds h in
+    let parts : (filled e ≡ true) × (same (encode_chain e) t ≡ true) = grind eq in
+    ( subst (λ z. filled z ≡ true) ed parts.0
+    , subst (λ z. encode_chain z ≡ t) ed (same-true (encode_chain e) t parts.1) )
+accept-cond t e ds false eq h = absurd (none-ne-some ds h)
+
+accept-some : (t : List ℕ) (o : Option (List (List ℕ))) (ds : List (List ℕ)) → accept t o ≡ Some ds
+    → (filled ds ≡ true) × (encode_chain ds ≡ t)
+accept-some t None ds h = absurd (none-ne-some ds h)
+accept-some t (Some e) ds h = accept-cond t e ds (filled e && same (encode_chain e) t) refl h
+
+pub decode-encode : (ds : List (List ℕ)) → AllBytes ds → filled ds ≡ true
+    → decode_chain (encode_chain ds) ≡ Some ds
+decode-encode ds h fl =
+    let enc = encode_chain ds in
+    let p : parse enc ≡ Some ds = parse-chain ds h (length enc) (omega) in
+    let step : decode_chain enc ≡ accept enc (parse enc) = refl in
+    let fin : cond (filled ds && same enc enc) (Some ds) None ≡ Some ds = rw (fl, same-refl enc) refl in
+    step ∙ (ap (accept enc) p ∙ fin)
+
+-- Strict PEM: decode_chain t is Some ds exactly when ds is not empty, no DER in it is empty
+-- (`filled ds`), and t is the encoding of ds, message after message.
+pub decode_chain-exact : (t : List ℕ) (ds : List (List ℕ)) → AllBytes ds
+    → (decode_chain t ≡ Some ds) ↔ ((filled ds ≡ true) × (encode_chain ds ≡ t))
+decode_chain-exact t ds h =
+    ( λ d. accept-some t (parse t) ds d
+    , λ fe. subst (λ z. decode_chain z ≡ Some ds) fe.1 (decode-encode ds h fe.0) )
