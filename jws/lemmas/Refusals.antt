@@ -1,0 +1,291 @@
+-- Refusals that the twin guarantees whatever else the body holds (the exit criteria of
+-- rattle-http's JOSE profile): a header with both `jwk` and `kid`, or with a member beyond the
+-- five, or a jwk with a `priv` member, is never accepted; an accepted verdict is at the expected
+-- url.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, eqb, false, length, true, ℕ,
+    ◌&&◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌<◌, refl, inl, inr, ◌⊎◌
+from Rattle.jose_json.specs.Rfc8259 use same
+from Rattle.jose_obj.specs.Obj use lookup, lookup_text
+from Rattle.jose_obj.types use Val, VFlat, VOther, VText
+from Rattle.jose_jws.specs.Jws use
+    Checked, Fields, Header, akp, alg_ok, check, flat_key, header_of, jwk_ok, key_ref, n_alg, n_jwk,
+    n_kid, n_kty, n_nonce, n_pub, n_url, read_protected, resolve, shape, text_val, verdict
+from Rattle.jose_jws.specs.Lemmas.Facts use resolve-url, same-true
+from Rattle.jose_jws.types use BadPublicKey, BadSignatureAlgorithm, KeyRef, Malformed, Refusal
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- ---- (b) An accepted verdict is at the expected url.
+
+verdict-url-step : (c : Checked) (u : List ℕ) (a : List ℕ → Option (List ℕ)) (x : Bool) (c' : Checked) (k : List ℕ)
+  → (o : Result (List ℕ) Refusal) → resolve c u a x ≡ o
+  → ◌≡◌ {A = Result (Checked × List ℕ) Refusal} (elim o [ Err e ↦ Err e | Ok k' ↦ Ok (c, k') ]) (Ok (c', k))
+  → c'.0.1 ≡ u
+verdict-url-step c u a x c' k (Err e) q h = grind (h)
+verdict-url-step c u a x c' k (Ok k') q h =
+  let same-c : c ≡ c' = grind (h) in
+  subst (λ d. d.0.1 ≡ u) same-c (resolve-url c u a x k' q)
+
+verdict-url-check : (b u : List ℕ) (a : List ℕ → Option (List ℕ)) (x : Bool) (c' : Checked) (k : List ℕ)
+  → (o : Result Checked Refusal) → check b ≡ o → verdict b u a x ≡ Ok (c', k) → c'.0.1 ≡ u
+verdict-url-check b u a x c' k (Err e) q h = grind (q, h)
+verdict-url-check b u a x c' k (Ok c) q h =
+  verdict-url-step c u a x c' k (resolve c u a x) refl
+    (subst (λ o. ◌≡◌ {A = Result (Checked × List ℕ) Refusal}
+        (elim o [ Err e ↦ Err e | Ok d ↦ elim (resolve d u a x) [ Err e ↦ Err e | Ok k' ↦ Ok (d, k') ] ])
+        (Ok (c', k))) q h)
+
+pub verdict-url : (b u : List ℕ) (a : List ℕ → Option (List ℕ)) (x : Bool) (c : Checked) (k : List ℕ)
+  → verdict b u a x ≡ Ok (c, k) → c.0.1 ≡ u
+verdict-url b u a x c k h = verdict-url-check b u a x c k (check b) refl h
+
+-- ---- What an accepted check needs of the header
+
+-- `check` on a readable body: the decision on its members.
+pub check-read : (b : List ℕ) (r : List ℕ × Fields × Fields) → read_protected b ≡ Some r
+  → check b ≡ cond (alg_ok r.2) (cond (jwk_ok r.2) (shape r) (Err BadPublicKey)) (Err BadSignatureAlgorithm)
+check-read b r h = rw h refl
+
+-- A shape that passes has a header.
+shape-header : (r : List ℕ × Fields × Fields) (c : Checked) → (o : Option Header) → header_of r.2 ≡ o
+  → shape r ≡ Ok c → (hd : Header) × (header_of r.2 ≡ Some hd)
+shape-header r c None q h = absurd (grind (q, h))
+shape-header r c (Some hd) q h = (hd, q)
+
+pub check-header : (b : List ℕ) (r : List ℕ × Fields × Fields) (c : Checked) → read_protected b ≡ Some r
+  → check b ≡ Ok c → (alg_ok r.2 ≡ true) × (jwk_ok r.2 ≡ true) × ((hd : Header) × (header_of r.2 ≡ Some hd))
+check-header b r c hr hc =
+  let e = sym (check-read b r hr) ∙ hc in
+  let ta : alg_ok r.2 ≡ true = grind (e) in
+  let tj : jwk_ok r.2 ≡ true = grind (e, ta) in
+  let s : shape r ≡ Ok c = grind (e, ta, tj) in
+  (ta, tj, shape-header r c (header_of r.2) refl s)
+
+-- ---- (a) Both `jwk` and `kid`: never accepted.
+
+pub key_ref-both : (hfs : Fields) (v w : Val) → lookup n_jwk hfs ≡ Some v → lookup n_kid hfs ≡ Some w
+  → key_ref hfs ≡ None
+key_ref-both hfs v w hj hk = rw (hj, hk) refl
+
+header_of-both : (hfs : Fields) (v w : Val) → lookup n_jwk hfs ≡ Some v → lookup n_kid hfs ≡ Some w
+  → (hd : Header) → header_of hfs ≡ Some hd → ⊥
+header_of-both hfs v w hj hk hd h = grind (h, key_ref-both hfs v w hj hk)
+
+pub jwk-and-kid : (b : List ℕ) (r : List ℕ × Fields × Fields) (v w : Val) → read_protected b ≡ Some r
+  → lookup n_jwk r.2 ≡ Some v → lookup n_kid r.2 ≡ Some w → (c : Checked) → check b ≡ Ok c → ⊥
+jwk-and-kid b r v w hr hj hk c hc =
+  let ch = check-header b r c hr hc in
+  header_of-both r.2 v w hj hk ch.2.0 ch.2.1
+
+-- ---- Counting members
+
+-- The name of member `i`.
+abbrev pub name_at : {V : Type 0} → List (List ℕ × V) → ℕ → Option (List ℕ)
+name_at [] i = None
+name_at (m ∷ ms) zero = Some m.0
+name_at (m ∷ ms) (suc i) = name_at ms i
+
+lookup-at-step : (n : List ℕ) (m : List ℕ × Val) (ms : Fields) (v : Val)
+  → ((v' : Val) → lookup n ms ≡ Some v' → (i : ℕ) × (i < length ms) × (name_at ms i ≡ Some n))
+  → (t : Bool) → same m.0 n ≡ t → lookup n (m ∷ ms) ≡ Some v
+  → (i : ℕ) × (i < length (m ∷ ms)) × (name_at (m ∷ ms) i ≡ Some n)
+lookup-at-step n m ms v ih true e h = (0, grind, ap Some (same-true m.0 n e))
+lookup-at-step n m ms v ih false e h =
+  let r = ih v (grind (h, e)) in
+  (suc r.0, grind (r.1), r.2)
+
+-- A member found by `lookup` is at some index.
+pub lookup-at : (n : List ℕ) (fs : Fields) (v : Val) → lookup n fs ≡ Some v
+  → (i : ℕ) × (i < length fs) × (name_at fs i ≡ Some n)
+lookup-at n [] v h = absurd (grind (h))
+lookup-at n (m ∷ ms) v h = lookup-at-step n m ms v (λ v' e. lookup-at n ms v' e) (same m.0 n) refl h
+
+text-at-step : (n : List ℕ) (m : List ℕ × List ℕ) (ms : List (List ℕ × List ℕ)) (v : List ℕ)
+  → ((v' : List ℕ) → lookup_text n ms ≡ Some v' → (i : ℕ) × (i < length ms) × (name_at ms i ≡ Some n))
+  → (t : Bool) → same m.0 n ≡ t → lookup_text n (m ∷ ms) ≡ Some v
+  → (i : ℕ) × (i < length (m ∷ ms)) × (name_at (m ∷ ms) i ≡ Some n)
+text-at-step n m ms v ih true e h = (0, grind, ap Some (same-true m.0 n e))
+text-at-step n m ms v ih false e h =
+  let r = ih v (grind (h, e)) in
+  (suc r.0, grind (r.1), r.2)
+
+pub lookup_text-at : (n : List ℕ) (kvs : List (List ℕ × List ℕ)) (v : List ℕ) → lookup_text n kvs ≡ Some v
+  → (i : ℕ) × (i < length kvs) × (name_at kvs i ≡ Some n)
+lookup_text-at n [] v h = absurd (grind (h))
+lookup_text-at n (m ∷ ms) v h = text-at-step n m ms v (λ v' e. lookup_text-at n ms v' e) (same m.0 n) refl h
+
+-- Members with different names are at different indices.
+pub at-differ : {V : Type 0} (fs : List (List ℕ × V)) (i j : ℕ) (a b : List ℕ)
+  → name_at fs i ≡ Some a → name_at fs j ≡ Some b → a ≢ b → i ≢ j
+at-differ fs i j a b ha hb ne e = ne (grind (ha, hb, e))
+
+-- Present, as a witness.
+present-of : (n : List ℕ) (fs : Fields) → (o : Option Val) → lookup n fs ≡ o → (lookup n fs ≡ None → ⊥)
+  → (v : Val) × (lookup n fs ≡ Some v)
+present-of n fs None e z = absurd (z e)
+present-of n fs (Some v) e z = (v, e)
+
+-- ---- What an accepted header has
+
+alg-present : (hfs : Fields) → alg_ok hfs ≡ true → (v : Val) × (lookup n_alg hfs ≡ Some v)
+alg-present hfs h = present-of n_alg hfs (lookup n_alg hfs) refl (λ z. grind (h, z))
+
+header-length : (hfs : Fields) (hd : Header) → header_of hfs ≡ Some hd → length hfs ≡ 4
+header-length hfs hd h = grind (h)
+
+nonce-present : (hfs : Fields) (hd : Header) → header_of hfs ≡ Some hd → (v : Val) × (lookup n_nonce hfs ≡ Some v)
+nonce-present hfs hd h = present-of n_nonce hfs (lookup n_nonce hfs) refl (λ z. grind (h, z))
+
+url-present : (hfs : Fields) (hd : Header) → header_of hfs ≡ Some hd → (v : Val) × (lookup n_url hfs ≡ Some v)
+url-present hfs hd h = present-of n_url hfs (lookup n_url hfs) refl (λ z. grind (h, z))
+
+key-present-step : (hfs : Fields) (hd : Header) → header_of hfs ≡ Some hd → (o : Option Val) → lookup n_jwk hfs ≡ o
+  → ((v : Val) × (lookup n_jwk hfs ≡ Some v)) ⊎ ((v : Val) × (lookup n_kid hfs ≡ Some v))
+key-present-step hfs hd h (Some v) e = inl (v, e)
+key-present-step hfs hd h None e = inr (present-of n_kid hfs (lookup n_kid hfs) refl (λ z. grind (h, e, z)))
+
+key-present : (hfs : Fields) (hd : Header) → header_of hfs ≡ Some hd
+  → ((v : Val) × (lookup n_jwk hfs ≡ Some v)) ⊎ ((v : Val) × (lookup n_kid hfs ≡ Some v))
+key-present hfs hd h = key-present-step hfs hd h (lookup n_jwk hfs) refl
+
+-- ---- (c) A member beyond the five: never accepted.
+
+five : (fs : Fields) (a b c d e : List ℕ) (va vb vc vd ve : Val)
+  → lookup a fs ≡ Some va → lookup b fs ≡ Some vb → lookup c fs ≡ Some vc → lookup d fs ≡ Some vd
+  → lookup e fs ≡ Some ve
+  → a ≢ b → a ≢ c → a ≢ d → a ≢ e → b ≢ c → b ≢ d → b ≢ e → c ≢ d → c ≢ e → d ≢ e
+  → length fs ≡ 4 → ⊥
+five fs a b c d e va vb vc vd ve ha hb hc hd he nab nac nad nae nbc nbd nbe ncd nce nde l =
+  let ia = lookup-at a fs va ha in
+  let ib = lookup-at b fs vb hb in
+  let ic = lookup-at c fs vc hc in
+  let id = lookup-at d fs vd hd in
+  let ie = lookup-at e fs ve he in
+  let dab = at-differ fs ia.0 ib.0 a b ia.2 ib.2 nab in
+  let dac = at-differ fs ia.0 ic.0 a c ia.2 ic.2 nac in
+  let dad = at-differ fs ia.0 id.0 a d ia.2 id.2 nad in
+  let dae = at-differ fs ia.0 ie.0 a e ia.2 ie.2 nae in
+  let dbc = at-differ fs ib.0 ic.0 b c ib.2 ic.2 nbc in
+  let dbd = at-differ fs ib.0 id.0 b d ib.2 id.2 nbd in
+  let dbe = at-differ fs ib.0 ie.0 b e ib.2 ie.2 nbe in
+  let dcd = at-differ fs ic.0 id.0 c d ic.2 id.2 ncd in
+  let dce = at-differ fs ic.0 ie.0 c e ic.2 ie.2 nce in
+  let dde = at-differ fs id.0 ie.0 d e id.2 ie.2 nde in
+  omega (ia.1, ib.1, ic.1, id.1, ie.1, l, dab, dac, dad, dae, dbc, dbd, dbe, dcd, dce, dde)
+
+alg-nonce : n_alg ≢ n_nonce
+alg-nonce e = grind (e)
+alg-url : n_alg ≢ n_url
+alg-url e = grind (e)
+alg-jwk : n_alg ≢ n_jwk
+alg-jwk e = grind (e)
+alg-kid : n_alg ≢ n_kid
+alg-kid e = grind (e)
+nonce-url : n_nonce ≢ n_url
+nonce-url e = grind (e)
+nonce-jwk : n_nonce ≢ n_jwk
+nonce-jwk e = grind (e)
+nonce-kid : n_nonce ≢ n_kid
+nonce-kid e = grind (e)
+url-jwk : n_url ≢ n_jwk
+url-jwk e = grind (e)
+url-kid : n_url ≢ n_kid
+url-kid e = grind (e)
+
+flip : {A : Type 0} {x y : A} → x ≢ y → y ≢ x
+flip ne e = ne (sym e)
+
+-- A header member whose name is none of alg, nonce, url, jwk and kid: the body is never accepted.
+pub extra-member : (b : List ℕ) (r : List ℕ × Fields × Fields) (n : List ℕ) (v : Val)
+  → read_protected b ≡ Some r → lookup n r.2 ≡ Some v
+  → n ≢ n_alg → n ≢ n_nonce → n ≢ n_url → n ≢ n_jwk → n ≢ n_kid
+  → (c : Checked) → check b ≡ Ok c → ⊥
+extra-member b r n v hr hn na nn nu nj nk c hc =
+  let ch = check-header b r c hr hc in
+  let hd = ch.2.0 in
+  let hh = ch.2.1 in
+  let pa = alg-present r.2 ch.0 in
+  let pn = nonce-present r.2 hd hh in
+  let pu = url-present r.2 hd hh in
+  let l = header-length r.2 hd hh in
+  elim (key-present r.2 hd hh) [
+      inl pj ↦ five r.2 n_alg n_nonce n_url n_jwk n pa.0 pn.0 pu.0 pj.0 v pa.1 pn.1 pu.1 pj.1 hn
+        alg-nonce alg-url alg-jwk (flip na) nonce-url nonce-jwk (flip nn) url-jwk (flip nu) (flip nj) l
+    | inr pk ↦ five r.2 n_alg n_nonce n_url n_kid n pa.0 pn.0 pu.0 pk.0 v pa.1 pn.1 pu.1 pk.1 hn
+        alg-nonce alg-url alg-kid (flip na) nonce-url nonce-kid (flip nn) url-kid (flip nu) (flip nk) l
+    ]
+
+-- `b64` and `crit` (RFC 7797, RFC 7515 §4.1.11): never accepted.
+pub b64-member : (b : List ℕ) (r : List ℕ × Fields × Fields) (v : Val) → read_protected b ≡ Some r
+  → lookup [ 98, 54, 52 ] r.2 ≡ Some v → (c : Checked) → check b ≡ Ok c → ⊥
+b64-member b r v hr hn = extra-member b r [ 98, 54, 52 ] v hr hn (λ e. grind (e)) (λ e. grind (e)) (λ e. grind (e))
+  (λ e. grind (e)) (λ e. grind (e))
+
+pub crit-member : (b : List ℕ) (r : List ℕ × Fields × Fields) (v : Val) → read_protected b ≡ Some r
+  → lookup [ 99, 114, 105, 116 ] r.2 ≡ Some v → (c : Checked) → check b ≡ Ok c → ⊥
+crit-member b r v hr hn = extra-member b r [ 99, 114, 105, 116 ] v hr hn (λ e. grind (e)) (λ e. grind (e))
+  (λ e. grind (e)) (λ e. grind (e)) (λ e. grind (e))
+
+-- ---- (d) A jwk member beyond kty, alg and pub (such as `priv`): BadPublicKey.
+
+text-present : (n : List ℕ) (kvs : List (List ℕ × List ℕ)) → (o : Option (List ℕ)) → lookup_text n kvs ≡ o
+  → (lookup_text n kvs ≡ None → ⊥) → (t : List ℕ) × (lookup_text n kvs ≡ Some t)
+text-present n kvs None e z = absurd (z e)
+text-present n kvs (Some t) e z = (t, e)
+
+four : (kvs : List (List ℕ × List ℕ)) (a b c d : List ℕ) (va vb vc vd : List ℕ)
+  → lookup_text a kvs ≡ Some va → lookup_text b kvs ≡ Some vb → lookup_text c kvs ≡ Some vc
+  → lookup_text d kvs ≡ Some vd
+  → a ≢ b → a ≢ c → a ≢ d → b ≢ c → b ≢ d → c ≢ d → length kvs ≡ 3 → ⊥
+four kvs a b c d va vb vc vd ha hb hc hd nab nac nad nbc nbd ncd l =
+  let ia = lookup_text-at a kvs va ha in
+  let ib = lookup_text-at b kvs vb hb in
+  let ic = lookup_text-at c kvs vc hc in
+  let id = lookup_text-at d kvs vd hd in
+  let dab = at-differ kvs ia.0 ib.0 a b ia.2 ib.2 nab in
+  let dac = at-differ kvs ia.0 ic.0 a c ia.2 ic.2 nac in
+  let dad = at-differ kvs ia.0 id.0 a d ia.2 id.2 nad in
+  let dbc = at-differ kvs ib.0 ic.0 b c ib.2 ic.2 nbc in
+  let dbd = at-differ kvs ib.0 id.0 b d ib.2 id.2 nbd in
+  let dcd = at-differ kvs ic.0 id.0 c d ic.2 id.2 ncd in
+  omega (ia.1, ib.1, ic.1, id.1, l, dab, dac, dad, dbc, dbd, dcd)
+
+kty-alg : n_kty ≢ n_alg
+kty-alg e = grind (e)
+kty-pub : n_kty ≢ n_pub
+kty-pub e = grind (e)
+alg-pub : n_alg ≢ n_pub
+alg-pub e = grind (e)
+
+akp-extra-step : (kvs : List (List ℕ × List ℕ)) (n t : List ℕ) → lookup_text n kvs ≡ Some t
+  → n ≢ n_kty → n ≢ n_alg → n ≢ n_pub → (o : Option (List ℕ)) → akp kvs ≡ o → akp kvs ≡ None
+akp-extra-step kvs n t hn nk na np None e = e
+akp-extra-step kvs n t hn nk na np (Some k) e =
+  let l : length kvs ≡ 3 = grind (e) in
+  let pk = text-present n_kty kvs (lookup_text n_kty kvs) refl (λ z. grind (e, z)) in
+  let pa = text-present n_alg kvs (lookup_text n_alg kvs) refl (λ z. grind (e, z)) in
+  let pp = text-present n_pub kvs (lookup_text n_pub kvs) refl (λ z. grind (e, z)) in
+  absurd (four kvs n_kty n_alg n_pub n pk.0 pa.0 pp.0 t pk.1 pa.1 pp.1 hn
+    kty-alg kty-pub (flip nk) alg-pub (flip na) (flip np) l)
+
+-- An AKP key object with a member beyond kty, alg and pub is no key.
+pub akp-extra : (kvs : List (List ℕ × List ℕ)) (n t : List ℕ) → lookup_text n kvs ≡ Some t
+  → n ≢ n_kty → n ≢ n_alg → n ≢ n_pub → akp kvs ≡ None
+akp-extra kvs n t hn nk na np = akp-extra-step kvs n t hn nk na np (akp kvs) refl
+
+pub jwk-extra : (b : List ℕ) (r : List ℕ × Fields × Fields) (kvs : List (List ℕ × List ℕ)) (n t : List ℕ)
+  → read_protected b ≡ Some r → alg_ok r.2 ≡ true → lookup n_jwk r.2 ≡ Some (VFlat kvs)
+  → lookup_text n kvs ≡ Some t → n ≢ n_kty → n ≢ n_alg → n ≢ n_pub
+  → check b ≡ Err BadPublicKey
+jwk-extra b r kvs n t hr ha hj hn nk na np =
+  let jf : jwk_ok r.2 ≡ false = rw (hj, akp-extra kvs n t hn nk na np) refl in
+  check-read b r hr ∙ rw (ha, jf) refl
+
+-- `priv` (RFC 9964 §4: the private key) in the jwk: BadPublicKey, once `alg` is right (R6 first).
+pub jwk-priv : (b : List ℕ) (r : List ℕ × Fields × Fields) (kvs : List (List ℕ × List ℕ)) (t : List ℕ)
+  → read_protected b ≡ Some r → alg_ok r.2 ≡ true → lookup n_jwk r.2 ≡ Some (VFlat kvs)
+  → lookup_text [ 112, 114, 105, 118 ] kvs ≡ Some t → check b ≡ Err BadPublicKey
+jwk-priv b r kvs t hr ha hj hp =
+  jwk-extra b r kvs [ 112, 114, 105, 118 ] t hr ha hj hp (λ e. grind (e)) (λ e. grind (e)) (λ e. grind (e))
