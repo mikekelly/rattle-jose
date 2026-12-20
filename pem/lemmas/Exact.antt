@@ -8,7 +8,7 @@ from RattleGenerated.Prelude use
     Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
     inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
     ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
-from native.List use length-append, lengths
+from native.List use get_elem?, length-append, lengths
 from std.List use append_assoc
 from std.Option use none-ne-some, some-injective
 from std.Path use ap, subst, ◌∙◌
@@ -139,3 +139,50 @@ pub decode_chain-exact : (t : List ℕ) (ds : List (List ℕ)) → AllBytes ds
 decode_chain-exact t ds h =
     ( λ d. accept-some t (parse t) ds d
     , λ fe. subst (λ z. decode_chain z ≡ Some ds) fe.1 (decode-encode ds h fe.0) )
+
+-- ── What `filled` says ──────────────────────────────────────────────────────────────────────
+
+full-true : (d : List ℕ) → full d ≡ true → d ≢ []
+full-true [] h = λ _. absurd (grind h)
+full-true (x ∷ r) h = λ e. absurd (grind (e, lengths))
+
+true-full : (d : List ℕ) → d ≢ [] → full d ≡ true
+true-full [] h = absurd (h refl)
+true-full (x ∷ r) h = refl
+
+all_full-true : (ds : List (List ℕ)) → all_full ds ≡ true
+    → (i : ℕ) (d : List ℕ) → get_elem? ds i ≡ Some d → d ≢ []
+all_full-true [] h i d e = absurd (grind e)
+all_full-true (x ∷ r) h zero d e =
+    let parts : (full x ≡ true) × (all_full r ≡ true) = grind h in
+    subst (λ z. z ≢ []) (some-injective x d e) (full-true x parts.0)
+all_full-true (x ∷ r) h (suc i) d e =
+    let parts : (full x ≡ true) × (all_full r ≡ true) = grind h in
+    all_full-true r parts.1 i d e
+
+true-all_full : (ds : List (List ℕ)) → ((i : ℕ) (d : List ℕ) → get_elem? ds i ≡ Some d → d ≢ [])
+    → all_full ds ≡ true
+true-all_full [] h = refl
+true-all_full (x ∷ r) h =
+    let a = true-full x (h 0 x refl) in
+    let b = true-all_full r (λ i d e. h (suc i) d e) in
+    grind (a, b)
+
+-- `filled ds` is the brief's "ds is not empty, and no DER in it is".
+pub filled-means : (ds : List (List ℕ))
+    → (filled ds ≡ true) ↔ ((ds ≢ []) × ((i : ℕ) (d : List ℕ) → get_elem? ds i ≡ Some d → d ≢ []))
+filled-means [] = (λ h. absurd (grind h), λ p. absurd (p.0 refl))
+filled-means (x ∷ r) =
+    ( λ h. (λ e. absurd (grind (e, lengths)), all_full-true (x ∷ r) h)
+    , λ p. true-all_full (x ∷ r) p.1 )
+
+-- The exactness theorem in the brief's words: ds is not empty, no DER in it is, and t is the
+-- messages of ds back to back.
+pub decode_chain-exact-plain : (t : List ℕ) (ds : List (List ℕ)) → AllBytes ds
+    → (decode_chain t ≡ Some ds)
+      ↔ ((ds ≢ []) × ((i : ℕ) (d : List ℕ) → get_elem? ds i ≡ Some d → d ≢ []) × (encode_chain ds ≡ t))
+decode_chain-exact-plain t ds h =
+    let e = decode_chain-exact t ds h in
+    let m = filled-means ds in
+    ( λ d. let fe = e.0 d in let p = m.0 fe.0 in (p.0, p.1, fe.1)
+    , λ q. e.1 (m.1 (q.0, q.1), q.2) )
