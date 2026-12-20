@@ -146,3 +146,32 @@ Evidence: 4 KATs on the input's shape; `tests/thumbprint.py` recomputes RFC 9964
 three `kid`s with `hashlib` from the exact bytes (independently of the twin and the code) and
 compares the driver's `thumbprint` with the RFC's ML-DSA-65 `kid` and with Python on 66 keys, and
 its `keyauth` with Python; the member-order plant is caught by the KATs and the tests.
+
+## JWS
+
+`jws/specs/Jws.antt` was written from PROFILE.md "JOSE profile" and "Size limits", ACME.md
+"Request errors, in dispatch order" rows 4–11, RFC 7515 §5.2 and §7.2.2, RFC 8555 §6.2–6.4,
+RFC 9964 §3, §5 and §7.3, and RFC 7517 §4, by the C lead; it reads the body through jose_json's
+`parse`, jose_obj's `object`/`lookup`/`lookup_text` and jose_b64's `decode_url` (reviewed in
+their sections).
+
+| Twin | Standard | Reading |
+|---|---|---|
+| `read_protected` (R4) | ACME.md row 4; PROFILE "JWS flattened JSON 32,768 B" and "protected header (decoded) 4,096 B"; RFC 7515 §7.2.1 (`protected` is BASE64URL(UTF8(JWS Protected Header))) | body ≤ 32,768 bytes; the whole body is a JSON object of the subset; `protected` is a string, canonical base64url, at most 4,096 bytes decoded, and those bytes are a JSON object. Anything else is `Unreadable` (no nonce identified). |
+| `alg_ok` (R6) | ACME.md row 6 ("`alg` is `ML-DSA-65`"); RFC 7515 §4.1.1 (`alg` MUST be present); RFC 9964 §5 | exactly the string `ML-DSA-65`; absent, `null`, non-string and other strings all fail (C-R1 finding 1). |
+| `akp`, `pub_key`, `jwk_ok` (R7) | ACME.md row 7; PROFILE "Account key"; RFC 9964 §3 (`kty` AKP, `alg` and `pub` REQUIRED, `priv` MUST NOT be in a public key), §7.3 (validate key parameters); FIPS 204 §7.2 Algorithms 22–23 (pkEncode/pkDecode) | three string members exactly (`parse` refuses duplicate names, so count + three lookups is "exactly these"); `kty` = `AKP`; `alg` = `ML-DSA-65`; `pub` canonical base64url of 1,952 bytes. Every 1,952-byte string decodes (ρ ‖ 256·6 ten-bit t1 coefficients fill it exactly), so length is the whole **encoding** check; it says nothing of provenance or possession. |
+| `header_of`, `key_ref`, `body_of` (R8) | ACME.md row 8; PROFILE "Serialization", "Protected header", "Signature", sizes; RFC 8555 §6.2 (`alg`, `nonce`, `url`, exactly one of `jwk`/`kid`; no unprotected header, no multiple signatures, no detached or unencoded payload) | envelope exactly `protected`, `payload`, `signature` (so `header`, `signatures` refused); header exactly `alg`, `nonce`, `url` and one of `jwk`/`kid` (so `b64`, `crit`, `typ` refused); `url` ≤ 256 bytes (PROFILE URL row, owner F, `malformed`); payload canonical base64url ≤ 12,288 bytes (redundant with JSON's 16,384-character string limit, kept explicit); signature canonical base64url of exactly 3,309 bytes. |
+| `signing_input`, `sig` | RFC 7515 §5.2 steps 4–8 (verify over ASCII(BASE64URL(UTF8(protected)) ‖ '.' ‖ BASE64URL(payload)) as received); INTERFACES.md I1 `Jws` | the extracted `protected` and `payload` string **values** (after JSON unescaping) with one `.` between; never rebuilt from decoded bytes or re-serialized JSON (C-R1 finding 9). |
+| `resolve`, `verdict` (R9, R10) | ACME.md rows 9–10; RFC 8555 §6.4 (url equals the request URL), §6.2 (`jwk` for newAccount, `kid` otherwise); INTERFACES.md F's `authenticate` step 3 | byte-for-byte url; then the key form against the route (`WrongKeyForm`, C-CR2); then `accounts kid`. |
+| `protected_nonce` | ACME.md rows 4–5; RFC 8555 §6.5 | from `read_protected`'s header: `Unparseable`, `Missing`, `NotText` or the string. |
+
+**Profile restrictions, not RFC requirements (C-R1 finding 10; C-CR3).** RFC 7515 §4 and RFC
+7517 §4 let a recipient ignore unrecognised members; this profile refuses them (closed member
+sets). PROFILE.md states it; whether it needs deviation identifiers is C-CR3. Also stricter than
+RFC 8259: the JSON subset (no numbers, limits, duplicates refused), so an envelope with any
+member the subset refuses is unreadable.
+
+Evidence: the twin is what `check`, `protected_nonce` and `verify_jws` are proved against;
+tests/jws.py's reference (written from PLAN §3.4 independently of the twin) agrees on 901 cases
+per seed; tests/rfc9964.py checks the published example's signature input; twin KATs and the
+nonce lemmas are in `jws/lemmas/` (worker B).
