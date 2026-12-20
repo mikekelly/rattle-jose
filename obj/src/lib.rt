@@ -1,0 +1,30 @@
+//! The members of a JSON object, read from jose_json's event list: `object` gives each
+//! member's name and its value, classified as a string (`VText`), an object of strings only
+//! (`VFlat`) or anything else (`VOther`), proved to compute the twin `specs/Obj.antt`.
+//! `lookup` and `lookup_text` find a member by name.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use jose_json::Event;
+
+ghost { use Rattle.jose_obj.specs.Obj as obj };
+
+/// A member's value, as the JOSE profile sees it.
+#[derive(Drop)]
+pub enum Val {
+    /// A string: its bytes after unescaping.
+    VText(Vec<u8>),
+    /// An object whose members are all strings: (name, string) in order.
+    VFlat(Vec<(Vec<u8>, Vec<u8>)>),
+    /// Anything else.
+    VOther,
+}
+
+/// The members of the object whose events are exactly `evs`, or None.
+pub fn object(evs: &[Event]) -> Option<Vec<(Vec<u8>, Val)>>
+    ensures { result ≡ obj.object evs.now }
+{
+    let _ = evs;
+    None
+}

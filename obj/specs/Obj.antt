@@ -1,0 +1,168 @@
+-- The members of a JSON object, from the event list that jose_json's twin `parse` gives
+-- (`BeginObj (Name n, the events of a value)* Close`). Each member is its name and its value,
+-- classified as what the JOSE profile needs to see of it:
+--
+--   VText s    a string, s its bytes after unescaping;
+--   VFlat kvs  an object whose members are all strings, as (name, string) pairs in order;
+--   VOther     anything else (an array, a literal, an object with a non-string member).
+--
+-- Every reader takes the events from where it starts and gives what it read and the events
+-- after it, or None. Readers that collect take what was collected so far (`acc`) and add to
+-- its end. `members` has fuel, one unit per member and one for the closing event; `object`
+-- gives it the number of events, which no object can exceed, so the fuel never decides a
+-- well-formed input (a reader that ran out refuses, which is the safe side).
+--
+-- Names are compared as bytes. jose_json's `parse` refuses duplicate names in an object, so on
+-- its output each name occurs once; these readers do not rely on that.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, false, length, true, ℕ, ◌++◌, ◌∷◌
+from Rattle.jose_json.types use BeginArr, BeginObj, Close, Event, False, Name, Null, Text, True
+from Rattle.jose_json.specs.Rfc8259 use same
+from Rattle.jose_obj.types use Val, VFlat, VOther, VText
+
+-- ---- One event
+
+abbrev pub text_of : Event → Option (List ℕ)
+text_of BeginObj = None
+text_of BeginArr = None
+text_of Close = None
+text_of (Name n) = None
+text_of (Text s) = Some s
+text_of True = None
+text_of False = None
+text_of Null = None
+
+abbrev pub name_of : Event → Option (List ℕ)
+name_of BeginObj = None
+name_of BeginArr = None
+name_of Close = None
+name_of (Name n) = Some n
+name_of (Text s) = None
+name_of True = None
+name_of False = None
+name_of Null = None
+
+-- What an event does to the nesting: 0 closes, 1 leaves it, 2 opens.
+abbrev pub step_of : Event → ℕ
+step_of BeginObj = 2
+step_of BeginArr = 2
+step_of Close = 0
+step_of (Name n) = 1
+step_of (Text s) = 1
+step_of True = 1
+step_of False = 1
+step_of Null = 1
+
+-- The kind of an event that begins a value: 0 a string, 1 an object, 2 an array, 3 a literal,
+-- 4 none (a name or a close).
+abbrev pub kind_of : Event → ℕ
+kind_of BeginObj = 1
+kind_of BeginArr = 2
+kind_of Close = 4
+kind_of (Name n) = 4
+kind_of (Text s) = 0
+kind_of True = 3
+kind_of False = 3
+kind_of Null = 3
+
+-- ---- Readers
+
+-- `skip d es`: the events after the ends of the `d` containers that are open.
+abbrev pub skip : ℕ → List Event → Option (List Event)
+skip zero es = Some es
+skip (suc d) [] = None
+skip (suc d) (e ∷ es) =
+  elim (step_of e) [
+      zero ↦ skip d es
+    | suc k ↦ elim k [
+          zero ↦ skip (suc d) es
+        | suc j ↦ skip (suc (suc d)) es
+        ]
+    ]
+
+-- The members of an object that has only string values, after its BeginObj: the pairs (added
+-- to `acc`) and the events after its Close. None at any other event.
+abbrev pub flat : List (List ℕ × List ℕ) → List Event → Option (List (List ℕ × List ℕ) × List Event)
+flat acc [] = None
+flat acc (e ∷ []) = elim (step_of e) [ zero ↦ Some (acc, []) | suc k ↦ None ]
+flat acc (e1 ∷ (e2 ∷ es)) =
+  elim (step_of e1) [
+      zero ↦ Some (acc, e2 ∷ es)
+    | suc k ↦ elim (name_of e1) [
+          None ↦ None
+        | Some n ↦ elim (text_of e2) [
+              None ↦ None
+            | Some s ↦ flat (acc ++ [ (n, s) ]) es
+            ]
+        ]
+    ]
+
+-- What `skip` left, as the rest after a value that is neither a string nor a flat object.
+abbrev pub other : Option (List Event) → Option (Val × List Event)
+other None = None
+other (Some es) = Some (VOther, es)
+
+-- One value, from its first event: what it is and the events after it.
+abbrev pub value : List Event → Option (Val × List Event)
+value [] = None
+value (e ∷ es) =
+  elim (kind_of e) [
+      zero ↦ elim (text_of e) [ None ↦ None | Some s ↦ Some (VText s, es) ]
+    | suc k ↦ elim k [
+          zero ↦ elim (flat [] es) [
+              None ↦ other (skip 1 es)
+            | Some p ↦ Some (VFlat p.0, p.1)
+            ]
+        | suc j ↦ elim j [
+              zero ↦ other (skip 1 es)
+            | suc i ↦ elim i [
+                  zero ↦ Some (VOther, es)
+                | suc h ↦ None
+                ]
+            ]
+        ]
+    ]
+
+-- The members of an object after its BeginObj, at most `f - 1` of them: the members (added to
+-- `acc`) and the events after its Close.
+abbrev pub members : ℕ → List (List ℕ × Val) → List Event → Option (List (List ℕ × Val) × List Event)
+members zero acc es = None
+members (suc f) acc [] = None
+members (suc f) acc (e ∷ es) =
+  elim (step_of e) [
+      zero ↦ Some (acc, es)
+    | suc k ↦ elim (name_of e) [
+          None ↦ None
+        | Some n ↦ elim (value es) [
+              None ↦ None
+            | Some v ↦ members f (acc ++ [ (n, v.0) ]) v.1
+            ]
+        ]
+    ]
+
+-- The members of the object whose events are exactly `es`, or None if `es` is not one object.
+abbrev pub object : List Event → Option (List (List ℕ × Val))
+object [] = None
+object (e ∷ es) =
+  elim (kind_of e) [
+      zero ↦ None
+    | suc k ↦ elim k [
+          zero ↦ elim (members (length es) [] es) [
+              None ↦ None
+            | Some p ↦ elim p.1 [ [] ↦ Some p.0 | x ∷ xs ↦ None ]
+            ]
+        | suc j ↦ None
+        ]
+    ]
+
+-- The value of the first member named `name`.
+abbrev pub lookup : List ℕ → List (List ℕ × Val) → Option Val
+lookup name [] = None
+lookup name (m ∷ ms) = cond (same m.0 name) (Some m.1) (lookup name ms)
+
+-- The string of the first pair named `name`.
+abbrev pub lookup_text : List ℕ → List (List ℕ × List ℕ) → Option (List ℕ)
+lookup_text name [] = None
+lookup_text name (m ∷ ms) = cond (same m.0 name) (Some m.1) (lookup_text name ms)

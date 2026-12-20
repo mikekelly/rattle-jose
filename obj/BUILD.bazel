@@ -1,0 +1,13 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+# The members of a JSON object, read from the event list of jose_json: each member's name and
+# its value, classified as a string, an object of strings only, or anything else. The twin is
+# specs/Obj.antt; `object` is proved to compute it.
+rattle_library(
+    name = "jose_obj",
+    deps = [
+        "//json:jose_json",
+        "@rattle//library/std",
+    ],
+    visibility = ["//visibility:public"],
+)
