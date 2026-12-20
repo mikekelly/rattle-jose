@@ -148,3 +148,47 @@ then built, under the marker, into an untracked copy of the driver with `proved 
 | `pub` encoded with padding (jose_b64's padded encoder) | `thumb/src/lib.rt` `thumbprint_input` | proof (`returns`, `returns-clause-size`); `tests/thumbprint.py` (77) |
 | thumbprint written in the standard alphabet with padding | `thumb/src/lib.rt` `thumbprint_b64` | proof (`thumbprint_b64` goal `returns`); `tests/thumbprint.py` (77) |
 | key authorization without its `.` | `thumb/src/lib.rt` `key_authorization` | proof (`key_authorization` goal `returns`); `tests/thumbprint.py` (10) |
+
+## Object members
+
+`bazel build //obj:jose_obj` checks every claim; no axioms, no `unproved`.
+
+| Claim | Statement | Status |
+|---|---|---|
+| `object` computes the twin | `pub fn object(evs: &[Event]) -> Option<Vec<(Vec<u8>, Val)>> ensures { result ≡ obj.object evs.now }`, `#[total]` | **Proved** |
+| `lookup` | `ensures value { obj.lookup name.now fields.now ≡ code.second_at fields.now result }`, `ensures bound { code.below fields.now result }` | **Proved** |
+| `lookup_text` | the same over `obj.lookup_text` | **Proved** |
+| Twin KATs | 13 theorems by `refl` (`obj/lemmas/Kats.antt`) | **Proved** |
+
+The code mirrors the twin's fuel (`members` gets the number of events after the BeginObj) with a
+counter, so no fuel-adequacy proof is needed; `skip` (internal) requires `1 ≤ i`, which bounds
+its depth counter below the address space.
+
+## Signing
+
+`bazel build //sign:jose_sign` checks every claim; no axioms, no `unproved`. `sign_jws` is
+`#[partial]` because the I1 wrapper is: its contract is for calls that return.
+
+| Claim | Statement | Status |
+|---|---|---|
+| Refusal | `(result ≡ Err Refused) ↔ (twin.admissible k nonce url key payload ≡ false)`, and then the log is unchanged | **Proved** |
+| Full log | `(result ≡ Err LogFull) ↔ (admissible ≡ true) × (LOG_LIMIT ≤ length log.old.entries)`, and then the log is unchanged | **Proved** |
+| Failed signing | `result ≡ Err (Signing e)` → the log gains exactly the wrapper's failed Sign entry over `msg.jws P Q` (`P = twin.protected k nonce url key`, `Q = encode_url payload`) | **Proved** |
+| Success | `result ≡ Ok b` → for some `s`, the log gains exactly `entry Sign Jws k (msg.jws P Q) s true`, and `b ≡ twin.serialize P Q (encode_url s)` | **Proved** |
+| Log id | `log.new.id ≡ log.old.id` | **Proved** |
+| Twin KATs | 11 theorems by `refl` (`sign/lemmas/Kats.antt`): both header forms with escaping, P, the body, and the bounds (nonce 256/257, payload 12,289, a full-size key with short texts and with 2×256 escaped control bytes) | **Proved** |
+| Round trip over the JWS twin | `specs.jws.check (serialize …) ≡ Ok (header, payload)` on the admissible domain | **Open** (stretch; not started) |
+
+`tests/sign.py`: 347 requests, 96 bodies checked with Python alone (exact text, canonical
+base64url, header bytes and members, `json` round trip of every text) and each signature equal to
+`jwssignraw` on the same P and Q and accepted by `i1verifyjws`; every bound on both sides
+(nonce, url, kid 256/257; payload 12,288/12,289; header 4,095/4,096/4,097); non-UTF-8 texts;
+random inputs (seed 5). PASS.
+
+| Bug | Where | Caught by |
+|---|---|---|
+| header member order changed in the code only (url before nonce) | `sign/src/lib.rt` `header` | proof (`header` goal `returns`); `tests/sign.py` (all 96 bodies) |
+| kid written without escaping | `sign/src/lib.rt` `header` | proof (`header` goal `returns`); `tests/sign.py` (18 bodies) |
+| payload encoded with the standard alphabet | `sign/src/lib.rt` `sign_jws` | proof (`sign_jws` goals `failed`, `signed`); `tests/sign.py` (51 bodies) |
+
+None was caught by neither.
