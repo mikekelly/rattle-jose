@@ -1,11 +1,123 @@
-//! The driver's `thumb` commands (stub: no command yet).
+//! The driver's thumbprint commands, over `jose_thumb` and the I1 wrapper.
+//!
+//! - `thumbprint PKHEX`: the JWK thumbprint of the 1,952-byte ML-DSA-65 key, in unpadded
+//!   base64url (43 characters), as text.
+//! - `keyauth TOKENHEX PKHEX`: the key authorization token ‖ `.` ‖ base64url(thumbprint), hex.
+//! - `i1verifyjws PKHEX PHEX QHEX SIGHEX`: the I1 wrapper `sig::verify_jws` on a fresh log, on
+//!   exactly the bytes P and Q (the message P ‖ `.` ‖ Q) and the 3,309-byte signature: `true` or
+//!   `false`.
+//!
+//! A key that is not 1,952 bytes or a signature that is not 3,309 is a malformed request.
 
+use crate::text;
 use crate::Reply;
-use rattle_http_shared::sig::LogIds;
+use rattle_http_shared::keys::{Public65, Sig65};
+use rattle_http_shared::sig::{self, LogIds};
 
-/// The answer to a request whose fields (split by single spaces) are `fields`. Every operation
-/// opens its own log with `sig::new_log(ids)`.
+/// Appends `bytes` as they are.
+fn push_all(out: &mut Vec<u8>, bytes: &[u8]) {
+    for &b in bytes {
+        out.push(b);
+    }
+}
+
+/// The ML-DSA-65 public key of these bytes, if there are 1,952 of them.
+fn public65(bytes: &[u8]) -> Option<Public65> {
+    if bytes.len() != 1952 {
+        return None;
+    }
+    let mut array = [0u8; 1952];
+    array.copy_from_slice(bytes);
+    Some(Public65::from_bytes(array))
+}
+
+/// The ML-DSA-65 signature of these bytes, if there are 3,309 of them.
+fn sig65(bytes: &[u8]) -> Option<Sig65> {
+    if bytes.len() != 3309 {
+        return None;
+    }
+    let mut array = [0u8; 3309];
+    array.copy_from_slice(bytes);
+    Some(Sig65::from_bytes(array))
+}
+
+/// The answer to a request whose fields (split by single spaces) are `fields`. Partial, as the
+/// I1 wrapper's `new_log` and `verify_jws` are.
+#[partial]
 pub fn answer(ids: &mut LogIds, fields: &[Vec<u8>]) -> Reply {
-    let _ = (ids, fields);
+    if fields.len() == 0 {
+        return Reply::NotMine;
+    }
+    let name = fields[0].as_slice();
+    let mut out = Vec::new();
+    if text::same(name, b"thumbprint") {
+        if fields.len() != 2 {
+            return Reply::Malformed;
+        }
+        let pk = match text::field(fields[1].as_slice()) {
+            Some(bytes) => match public65(bytes.as_slice()) {
+                Some(pk) => pk,
+                None => return Reply::Malformed,
+            },
+            None => return Reply::Malformed,
+        };
+        let kid = jose_thumb::thumbprint_b64(&pk);
+        push_all(&mut out, kid.as_slice());
+        return Reply::Line(out);
+    }
+    if text::same(name, b"keyauth") {
+        if fields.len() != 3 {
+            return Reply::Malformed;
+        }
+        let token = match text::field(fields[1].as_slice()) {
+            Some(bytes) => bytes,
+            None => return Reply::Malformed,
+        };
+        let pk = match text::field(fields[2].as_slice()) {
+            Some(bytes) => match public65(bytes.as_slice()) {
+                Some(pk) => pk,
+                None => return Reply::Malformed,
+            },
+            None => return Reply::Malformed,
+        };
+        let ka = jose_thumb::key_authorization(token.as_slice(), &pk);
+        text::push_hex(&mut out, ka.as_slice());
+        return Reply::Line(out);
+    }
+    if text::same(name, b"i1verifyjws") {
+        if fields.len() != 5 {
+            return Reply::Malformed;
+        }
+        let pk = match text::field(fields[1].as_slice()) {
+            Some(bytes) => match public65(bytes.as_slice()) {
+                Some(pk) => pk,
+                None => return Reply::Malformed,
+            },
+            None => return Reply::Malformed,
+        };
+        let p = match text::field(fields[2].as_slice()) {
+            Some(bytes) => bytes,
+            None => return Reply::Malformed,
+        };
+        let q = match text::field(fields[3].as_slice()) {
+            Some(bytes) => bytes,
+            None => return Reply::Malformed,
+        };
+        let s = match text::field(fields[4].as_slice()) {
+            Some(bytes) => match sig65(bytes.as_slice()) {
+                Some(s) => s,
+                None => return Reply::Malformed,
+            },
+            None => return Reply::Malformed,
+        };
+        let mut log = sig::new_log(ids);
+        let ok = sig::verify_jws(&mut log, &pk, p.as_slice(), q.as_slice(), &s);
+        if ok {
+            push_all(&mut out, b"true");
+        } else {
+            push_all(&mut out, b"false");
+        }
+        return Reply::Line(out);
+    }
     Reply::NotMine
 }

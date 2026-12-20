@@ -1,0 +1,7 @@
+-- The thumbprint twin (RFC 7638 §3, RFC 9964 §6, RFC 8555 §8.1): specs/Thumb.antt, re-exported
+-- for the contracts. lemmas/ (as `Lemmas`) holds its known answers.
+
+pub mod Thumb
+pub mod Lemmas
+
+pub from Rattle.jose_thumb.specs.Thumb use key_authorization, thumbprint, thumbprint_input

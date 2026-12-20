@@ -1,0 +1,29 @@
+-- Known answers about the thumbprint twin's input (specs/Thumb.antt), each proved by `refl`.
+-- The expected bytes are written by Python from RFC 7638 §3.2-3.3 and RFC 9964 §6
+-- (`{"alg":"ML-DSA-65","kty":"AKP","pub":"…"}`); short stand-ins for the key keep the kernel's
+-- work small (SHA-256 itself is the sha256 twin's, checked by its own known answers, and the
+-- full-size thumbprints are tests: tests/thumbprint.py).
+
+from Rattle.jose_thumb.specs.Thumb use key_authorization, thumbprint_input
+from RattleGenerated.Prelude use [], ◌∷◌, ◌++◌, ◌≡◌, refl
+
+-- pub = (empty): {"alg":"ML-DSA-65","kty":"AKP","pub":""}
+pub kat-input-empty : thumbprint_input [] ≡ [ 123, 34, 97, 108, 103, 34, 58, 34, 77, 76, 45, 68, 83, 65, 45, 54, 53, 34, 44, 34, 107, 116, 121, 34, 58, 34, 65, 75, 80, 34, 44, 34, 112, 117, 98, 34, 58, 34, 34, 125 ]
+unfolding thumbprint_input
+kat-input-empty = refl
+
+-- pub = 00: {"alg":"ML-DSA-65","kty":"AKP","pub":"AA"}
+pub kat-input-one : thumbprint_input [ 0 ] ≡ [ 123, 34, 97, 108, 103, 34, 58, 34, 77, 76, 45, 68, 83, 65, 45, 54, 53, 34, 44, 34, 107, 116, 121, 34, 58, 34, 65, 75, 80, 34, 44, 34, 112, 117, 98, 34, 58, 34, 65, 65, 34, 125 ]
+unfolding thumbprint_input
+kat-input-one = refl
+
+-- pub = fbfffe: {"alg":"ML-DSA-65","kty":"AKP","pub":"-__-"}
+pub kat-input-three : thumbprint_input [ 251, 255, 254 ] ≡ [ 123, 34, 97, 108, 103, 34, 58, 34, 77, 76, 45, 68, 83, 65, 45, 54, 53, 34, 44, 34, 107, 116, 121, 34, 58, 34, 65, 75, 80, 34, 44, 34, 112, 117, 98, 34, 58, 34, 45, 95, 95, 45, 34, 125 ]
+unfolding thumbprint_input
+kat-input-three = refl
+
+-- pub = 0102030405: {"alg":"ML-DSA-65","kty":"AKP","pub":"AQIDBAU"}
+pub kat-input-five : thumbprint_input [ 1, 2, 3, 4, 5 ] ≡ [ 123, 34, 97, 108, 103, 34, 58, 34, 77, 76, 45, 68, 83, 65, 45, 54, 53, 34, 44, 34, 107, 116, 121, 34, 58, 34, 65, 75, 80, 34, 44, 34, 112, 117, 98, 34, 58, 34, 65, 81, 73, 68, 66, 65, 85, 34, 125 ]
+unfolding thumbprint_input
+kat-input-five = refl
+

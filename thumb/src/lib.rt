@@ -1,0 +1,66 @@
+//! The JWK thumbprint of an ML-DSA-65 AKP key (RFC 7638 §3, RFC 9964 §6) and the ACME key
+//! authorization (RFC 8555 §8.1), each proved to compute the twin `specs/Thumb.antt`.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use rattle_http_shared::keys::Public65;
+
+ghost { use Rattle.jose_thumb.specs.Thumb as th };
+ghost { use Rattle.jose_b64.specs.Rfc4648 as rfc };
+
+/// Appends the bytes of `s`.
+fn push_all(out: &mut Vec<u8>, s: &[u8])
+    ensures { out.new ≡ out.old ++ s.now }
+{
+    out.extend_from_slice(s);
+}
+
+/// The thumbprint's input: `{"alg":"ML-DSA-65","kty":"AKP","pub":"` ‖ base64url(pk) ‖ `"}`.
+pub fn thumbprint_input(pk: &Public65) -> Vec<u8>
+    ensures value { result ≡ specs.thumbprint_input pk.now }
+    ensures size { length result ≡ 2643 }
+{
+    let prefix: [u8; 38] = [
+        123u8, 34u8, 97u8, 108u8, 103u8, 34u8, 58u8, 34u8, 77u8, 76u8, 45u8, 68u8, 83u8, 65u8,
+        45u8, 54u8, 53u8, 34u8, 44u8, 34u8, 107u8, 116u8, 121u8, 34u8, 58u8, 34u8, 65u8, 75u8,
+        80u8, 34u8, 44u8, 34u8, 112u8, 117u8, 98u8, 34u8, 58u8, 34u8,
+    ];
+    let suffix: [u8; 2] = [34u8, 125u8];
+    let bytes: [u8; 1952] = pk.to_bytes();
+    let mut out: Vec<u8> = Vec::new();
+    push_all(&mut out, &prefix);
+    let text: Vec<u8> = jose_b64::encode_url(&bytes);
+    push_all(&mut out, &text);
+    push_all(&mut out, &suffix);
+    out
+}
+
+/// The JWK thumbprint of `pk`: SHA-256 of its thumbprint input.
+pub fn thumbprint(pk: &Public65, out: &mut [u8; 32])
+    ensures { out.new ≡ specs.thumbprint pk.now }
+{
+    let input: Vec<u8> = thumbprint_input(pk);
+    sha2::sha256(&input, out);
+}
+
+/// The thumbprint of `pk` in unpadded base64url (43 characters), as a JWK `kid` is written.
+pub fn thumbprint_b64(pk: &Public65) -> Vec<u8>
+    ensures { result ≡ rfc.encode_url (specs.thumbprint pk.now) }
+{
+    let mut digest: [u8; 32] = [0u8; 32];
+    thumbprint(pk, &mut digest);
+    jose_b64::encode_url(&digest)
+}
+
+/// The key authorization of `token` for `pk`: token ‖ `.` ‖ base64url(thumbprint).
+pub fn key_authorization(token: &[u8], pk: &Public65) -> Vec<u8>
+    ensures { result ≡ specs.key_authorization token.now pk.now }
+{
+    let mut out: Vec<u8> = Vec::new();
+    push_all(&mut out, token);
+    out.push(46u8);
+    let text: Vec<u8> = thumbprint_b64(pk);
+    push_all(&mut out, &text);
+    out
+}

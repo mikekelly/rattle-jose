@@ -9,6 +9,7 @@ rattle_binary(
         "//b64:jose_b64",
         "//json:jose_json",
         "//pem:jose_pem",
+        "//thumb:jose_thumb",
         "@rattle//library/std",
         "@rattle_http_shared//rattle_http_shared",
     ],

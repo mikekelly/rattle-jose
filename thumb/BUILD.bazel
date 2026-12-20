@@ -1,0 +1,16 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+# The JWK thumbprint of an ML-DSA-65 AKP key (RFC 7638 §3, RFC 9964 §6) and the ACME key
+# authorization (RFC 8555 §8.1). The twin is specs/Thumb.antt; lemmas/ holds its known answers;
+# src/lib.rt is proved to compute the twin.
+rattle_library(
+    name = "jose_thumb",
+    deps = [
+        "//b64:jose_b64",
+        "@rattle//library/std",
+        "@rattle_http_shared//rattle_http_shared",
+        "@rattle_sha2//fips180",
+        "@rattle_sha2//sha2",
+    ],
+    visibility = ["//visibility:public"],
+)

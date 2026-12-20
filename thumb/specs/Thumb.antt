@@ -1,0 +1,35 @@
+-- The JWK thumbprint of an ML-DSA-65 key in the AKP key type (RFC 7638 §3, RFC 9964 §6), and
+-- the ACME key authorization built from it (RFC 8555 §8.1).
+--
+-- RFC 7638 §3.2: the thumbprint's input is the JSON object of the required members only, with
+-- no whitespace, the members in the lexicographic order of their names (§3.3), the values as
+-- UTF-8. RFC 9964 §6: for AKP the required members are `kty`, `alg` and `pub`, in the order
+-- `alg`, `kty`, `pub`. For an ML-DSA-65 key the values are the strings `ML-DSA-65`, `AKP` and
+-- the unpadded base64url of the 1,952-byte public key, none of which needs escaping. RFC 7638
+-- §3.1: the thumbprint is SHA-256 of that input. RFC 8555 §8.1: the key authorization is the
+-- token, `.`, and the unpadded base64url of the thumbprint.
+
+from RattleGenerated.Prelude use List, [], ℕ, ◌++◌, ◌∷◌
+from Rattle.jose_b64.specs.Rfc4648 use encode_url
+from Rattle.fips180.specs.Sha256 use sha256
+
+-- `{"alg":"ML-DSA-65","kty":"AKP","pub":"` (38 bytes).
+abbrev pub PREFIX : List ℕ
+PREFIX = [ 123, 34, 97, 108, 103, 34, 58, 34, 77, 76, 45, 68, 83, 65, 45, 54, 53, 34, 44, 34, 107,
+           116, 121, 34, 58, 34, 65, 75, 80, 34, 44, 34, 112, 117, 98, 34, 58, 34 ]
+
+-- `"}`.
+abbrev pub SUFFIX : List ℕ
+SUFFIX = [ 34, 125 ]
+
+-- The thumbprint's input for the public key `pk`.
+abbrev pub thumbprint_input : List ℕ → List ℕ
+thumbprint_input pk = PREFIX ++ (encode_url pk ++ SUFFIX)
+
+-- The thumbprint: SHA-256 of the input (32 bytes).
+abbrev pub thumbprint : List ℕ → List ℕ
+thumbprint pk = sha256 (thumbprint_input pk)
+
+-- The key authorization of `token` for the key `pk`: token ‖ "." ‖ base64url(thumbprint).
+abbrev pub key_authorization : List ℕ → List ℕ → List ℕ
+key_authorization token pk = token ++ (46 ∷ encode_url (thumbprint pk))
