@@ -164,6 +164,13 @@ The code mirrors the twin's fuel (`members` gets the number of events after the 
 counter, so no fuel-adequacy proof is needed; `skip` (internal) requires `1 ≤ i`, which bounds
 its depth counter below the address space.
 
+| Bug (`tests/mutations_obj.py`) | Where | Caught by |
+|---|---|---|
+| a member object with a non-string value read as flat | `obj/src/lib.rt` `flat` | proof (`flat` goal `loop-j-preserved`) |
+| events after the object's Close accepted | `obj/src/lib.rt` `object` | proof (`object` goal `returns-then-i-len-2`) |
+| `lookup` answers the index after the match | `obj/src/lib.rt` `lookup` | proof (`lookup` goals `returns-then-same`, its bound) |
+| the twin's flat reader takes a literal for a string | `obj/specs/Obj.antt` `flat` | KATs `kat-not-flat`, `kat-nested` |
+
 ## Signing
 
 `bazel build //sign:jose_sign` checks every claim; no axioms, no `unproved`. `sign_jws` is
