@@ -1,0 +1,13 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+# Strict-LF PEM for CERTIFICATE (RFC 7468 §5 in the strict form of PROFILE.md "PEM", deviation
+# D-P1). The twin is specs/Rfc7468.antt; lemmas/ holds its exactness theorem and known answers;
+# src/lib.rt is the encoder and the chain decoder, proved to compute the twin.
+rattle_library(
+    name = "jose_pem",
+    deps = [
+        "//b64:jose_b64",
+        "@rattle//library/std",
+    ],
+    visibility = ["//visibility:public"],
+)

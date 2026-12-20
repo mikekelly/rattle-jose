@@ -1,0 +1,154 @@
+//! Strict-LF PEM for CERTIFICATE (RFC 7468 §2, §5, in the strict form of PROFILE.md "PEM",
+//! deviation D-P1): `encode_cert` writes one message, and `decode_chain` reads a chain of one or
+//! more, accepting exactly the texts that `encode_cert` writes, back to back. Each is proved to
+//! compute the twin `specs/Rfc7468.antt`, whose exactness theorem is in `lemmas/Exact.antt`.
+
+#![targets("x86_64-linux")]
+#![total]
+
+ghost { use Rattle.jose_pem.specs.Rfc7468 as pem };
+ghost { use Rattle.jose_b64.specs.Rfc4648 as rfc };
+
+/// Appends `s` cut into lines of 64 characters, the last one 1 to 64, each followed by LF.
+fn push_lines(out: &mut Vec<u8>, s: &[u8])
+    ensures { out.new ≡ out.old ++ pem.lines s.now }
+{
+    let mut col: usize = 0usize;
+    for &c in s {
+        out.push(c);
+        if col == 63usize {
+            out.push(10u8);
+            col = 0usize;
+        } else {
+            col = col + 1usize;
+        }
+    }
+    if col != 0usize {
+        out.push(10u8);
+    }
+}
+
+/// Appends the CERTIFICATE message of `der`.
+fn push_cert(out: &mut Vec<u8>, der: &[u8])
+    ensures { out.new ≡ out.old ++ pem.encode_cert der.now }
+{
+    let begin: [u8; 28] = [
+        45u8, 45u8, 45u8, 45u8, 45u8, 66u8, 69u8, 71u8, 73u8, 78u8, 32u8, 67u8, 69u8, 82u8, 84u8,
+        73u8, 70u8, 73u8, 67u8, 65u8, 84u8, 69u8, 45u8, 45u8, 45u8, 45u8, 45u8, 10u8,
+    ];
+    let end: [u8; 26] = [
+        45u8, 45u8, 45u8, 45u8, 45u8, 69u8, 78u8, 68u8, 32u8, 67u8, 69u8, 82u8, 84u8, 73u8, 70u8,
+        73u8, 67u8, 65u8, 84u8, 69u8, 45u8, 45u8, 45u8, 45u8, 45u8, 10u8,
+    ];
+    out.extend_from_slice(&begin);
+    let text: Vec<u8> = jose_b64::encode_std(der);
+    push_lines(out, &text);
+    out.extend_from_slice(&end);
+}
+
+/// The CERTIFICATE message of `der`: the BEGIN line, its padded base64 in lines of 64
+/// characters, and the END line, each line ended by LF.
+pub fn encode_cert(der: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.encode_cert der.now }
+{
+    let mut out: Vec<u8> = Vec::new();
+    push_cert(&mut out, der);
+    out
+}
+
+/// The DERs of `text`, read leniently as the twin's `parse` does.
+fn parse(text: &[u8]) -> Option<Vec<Vec<u8>>>
+    ensures { result ≡ pem.parse text.now }
+{
+    let n: usize = text.len();
+    let mut ders: Vec<Vec<u8>> = Vec::new();
+    let mut i: usize = 0usize;
+    let mut fuel: usize = n;
+    while i < n {
+        if fuel == 0usize {
+            return None;
+        }
+        fuel = fuel - 1usize;
+        let mut j: usize = if n - i < 28usize { n } else { i + 28usize };
+        let mut acc: Vec<u8> = Vec::new();
+        while j < n && text[j] != 45u8 {
+            if text[j] != 10u8 {
+                acc.push(text[j]);
+            }
+            j = j + 1usize;
+        }
+        match jose_b64::decode_std(&acc) {
+            None => return None,
+            Some(d) => ders.push(d),
+        }
+        i = if n - j < 26usize { n } else { j + 26usize };
+    }
+    Some(ders)
+}
+
+/// Whether the two byte strings are equal.
+fn same(a: &[u8], b: &[u8]) -> bool
+    ensures { result ≡ pem.same a.now b.now }
+{
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut k: usize = 0usize;
+    while k < a.len() {
+        if a[k] != b[k] {
+            return false;
+        }
+        k = k + 1usize;
+    }
+    true
+}
+
+/// Whether `ders` is not empty and no DER in it is.
+fn filled(ders: &Vec<Vec<u8>>) -> bool
+    ensures { result ≡ pem.filled ders.now }
+{
+    if ders.len() == 0usize {
+        return false;
+    }
+    let mut k: usize = 0usize;
+    while k < ders.len() {
+        if ders[k].len() == 0usize {
+            return false;
+        }
+        k = k + 1usize;
+    }
+    true
+}
+
+/// The encoding of the chain `ders`.
+fn encode_chain(ders: &Vec<Vec<u8>>) -> Vec<u8>
+    ensures { result ≡ pem.encode_chain ders.now }
+{
+    let mut out: Vec<u8> = Vec::new();
+    let mut k: usize = 0usize;
+    while k < ders.len() {
+        push_cert(&mut out, &ders[k]);
+        k = k + 1usize;
+    }
+    out
+}
+
+/// The DERs of a chain of strict-LF CERTIFICATE messages, or None if `text` is not exactly
+/// such a chain of one or more non-empty DERs.
+pub fn decode_chain(text: &[u8]) -> Option<Vec<Vec<u8>>>
+    ensures { result ≡ specs.decode_chain text.now }
+{
+    let ders: Vec<Vec<u8>> = match parse(text) {
+        None => return None,
+        Some(ders) => ders,
+    };
+    if !filled(&ders) {
+        return None;
+    }
+    let again: Vec<u8> = encode_chain(&ders);
+    if same(&again, text) {
+        Some(ders)
+    } else {
+        None
+    }
+}

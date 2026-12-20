@@ -1,0 +1,127 @@
+-- RFC 7468 ("Textual Encodings of PKIX, PKCS, and CMS Structures", April 2015), §2 and §5, in
+-- the strict form that rattle-http writes and reads (PROFILE.md "PEM", deviation D-P1): one
+-- `CERTIFICATE` message is exactly
+--
+--     -----BEGIN CERTIFICATE-----  LF
+--     the padded standard base64 (RFC 4648 §4) of the DER, cut into lines of 64 characters,
+--     the last one 1 to 64, each followed by LF
+--     -----END CERTIFICATE-----  LF
+--
+-- (§3's `stricttextualmsg` with `eol` = LF and no `expltext` or whitespace), and a chain is one
+-- or more such messages, back to back. Nothing else is accepted: no CR, blank line, header
+-- (`Proc-Type:`), text before, between or after the messages, other label, longer or shorter
+-- line, or missing final LF; and the base64 must be canonical (jose_b64's `decode_std`).
+--
+-- `decode_chain` says so directly: it reads the DERs from the text (`parse`, which is
+-- lenient), and accepts them only if their encoding is exactly the text. `lemmas/Exact.antt`
+-- proves that it returns `Some ds` exactly for the encoding of a non-empty list of non-empty
+-- DERs.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, length, true, ℕ,
+    ◌&&◌, ◌++◌, ◌*◌, ◌+◌, ◌∷◌, ◌≡◌, ⊤
+from Rattle.jose_b64.specs.Rfc4648 use Bytes, decode_std, encode_std
+
+-- LF, and `-`, which begins each boundary line and is in no line of base64.
+abbrev pub LF : ℕ
+LF = 10
+
+abbrev pub DASH : ℕ
+DASH = 45
+
+-- The boundary lines (§2), each with its LF: `-----BEGIN CERTIFICATE-----` (28 characters)
+-- and `-----END CERTIFICATE-----` (26).
+abbrev pub BEGIN : List ℕ
+BEGIN = [ 45, 45, 45, 45, 45, 66, 69, 71, 73, 78, 32, 67, 69, 82, 84, 73, 70, 73, 67, 65, 84, 69, 45, 45, 45, 45, 45, 10 ]
+
+abbrev pub END : List ℕ
+END = [ 45, 45, 45, 45, 45, 69, 78, 68, 32, 67, 69, 82, 84, 73, 70, 73, 67, 65, 84, 69, 45, 45, 45, 45, 45, 10 ]
+
+-- ── Encoding ────────────────────────────────────────────────────────────────────────────────
+
+-- Text s cut into lines of 64 characters, the last one 1 to 64, each followed by LF (§2:
+-- "lines ... MUST wrap so that each line consists of exactly 64 characters except for the
+-- final line"). `wrap k` reads the characters in turn, k of them already on the current line:
+-- an LF follows the 64th character of each line, and ends a last line that is not empty.
+abbrev pub wrap : ℕ → List ℕ → List ℕ
+wrap k [] = cond (eqb k 0) [] [ LF ]
+wrap k (c ∷ r) = cond (eqb k 63) (c ∷ (LF ∷ wrap 0 r)) (c ∷ wrap (k + 1) r)
+
+abbrev pub lines : List ℕ → List ℕ
+lines s = wrap 0 s
+
+-- One CERTIFICATE message.
+abbrev pub encode_cert : List ℕ → List ℕ
+encode_cert der = BEGIN ++ (lines (encode_std der) ++ END)
+
+-- A chain: the messages back to back.
+abbrev pub encode_chain : List (List ℕ) → List ℕ
+encode_chain [] = []
+encode_chain (d ∷ ds) = encode_cert d ++ encode_chain ds
+
+-- ── Decoding ────────────────────────────────────────────────────────────────────────────────
+
+-- The characters of t before its first `-`, less every LF, and the rest of t from that `-` on.
+abbrev pub body_step : ℕ → List ℕ × List ℕ → List ℕ × List ℕ
+body_step c p = cond (eqb c LF) p (c ∷ p.0, p.1)
+
+abbrev pub body : List ℕ → List ℕ × List ℕ
+body [] = ([], [])
+body (c ∷ r) = cond (eqb c DASH) ([], c ∷ r) (body_step c (body r))
+
+-- A DER put in front of the DERs that follow.
+abbrev pub cons_der : Option (List ℕ) → Option (List (List ℕ)) → Option (List (List ℕ))
+cons_der None _ = None
+cons_der (Some _) None = None
+cons_der (Some d) (Some ds) = Some (d ∷ ds)
+
+-- The DERs of t, read leniently, with at most f messages: skip the BEGIN line's 28
+-- characters, decode the base64 up to the next `-` (less its LFs), skip the END line's 26
+-- characters, and go on while text is left.
+abbrev pub parse_f : ℕ → List ℕ → Option (List (List ℕ))
+parse_f zero [] = Some []
+parse_f zero (_ ∷ _) = None
+parse_f (suc f) [] = Some []
+parse_f (suc f) (c ∷ r) =
+    cons_der (decode_std (body (drop 28 (c ∷ r))).0) (parse_f f (drop 26 (body (drop 28 (c ∷ r))).1))
+
+abbrev pub parse : List ℕ → Option (List (List ℕ))
+parse t = parse_f (length t) t
+
+-- Whether two lists are equal.
+abbrev pub same : List ℕ → List ℕ → Bool
+same [] [] = true
+same [] (_ ∷ _) = false
+same (_ ∷ _) [] = false
+same (a ∷ r) (b ∷ q) = eqb a b && same r q
+
+-- Whether a list is not empty.
+abbrev pub full : List ℕ → Bool
+full [] = false
+full (_ ∷ _) = true
+
+-- Whether no element of ds is empty.
+abbrev pub all_full : List (List ℕ) → Bool
+all_full [] = true
+all_full (d ∷ ds) = full d && all_full ds
+
+-- Whether ds is not empty and no element of it is.
+abbrev pub filled : List (List ℕ) → Bool
+filled [] = false
+filled (d ∷ ds) = full d && all_full ds
+
+-- Accept the DERs read from t only if there is at least one, none is empty, and t is exactly
+-- their encoding.
+abbrev pub accept : List ℕ → Option (List (List ℕ)) → Option (List (List ℕ))
+accept t None = None
+accept t (Some ds) = cond (filled ds && same (encode_chain ds) t) (Some ds) None
+
+-- A chain of strict-LF CERTIFICATE messages.
+abbrev pub decode_chain : List ℕ → Option (List (List ℕ))
+decode_chain t = accept t (parse t)
+
+-- Every DER is a byte string.
+abbrev pub AllBytes : List (List ℕ) → Type 0
+AllBytes [] = ⊤
+AllBytes (d ∷ ds) = Bytes d × AllBytes ds

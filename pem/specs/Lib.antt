@@ -1,0 +1,8 @@
+-- The strict PEM twin (RFC 7468 in the form of PROFILE.md "PEM", D-P1): specs/Rfc7468.antt,
+-- re-exported here for the contracts. lemmas/ (as `Lemmas`) holds its exactness theorem and
+-- known answers.
+
+pub mod Rfc7468
+pub mod Lemmas
+
+pub from Rattle.jose_pem.specs.Rfc7468 use decode_chain, encode_cert, encode_chain
