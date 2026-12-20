@@ -2,19 +2,25 @@
 -- what `sign_jws` writes for admissible inputs, `check` reads back as exactly those inputs.
 
 from Rattle.jose_sign.specs.Sign use
-    admissible, body_end, header, jwk_end, key_member, payload_tag, protected, protected_tag,
-    serialize, signature_tag, url_tag
-from Rattle.jose_sign.types use Jwk, Kid
-from Rattle.jose_json.specs.Rfc8259 use chars, max_string, parse, utf8_ok, write_text
+    admissible, body_end, header, jwk_end, jwk_tag, key_member, key_ok, kid_tag, open_alg_nonce,
+    payload_tag, protected, protected_tag, serialize, signature_tag, url_tag
+from Rattle.jose_sign.types use Jwk, Kid, SignKey
+from Rattle.jose_json.specs.Rfc8259 use chars, escaped, max_string, parse, utf8_ok, write_body, write_text
 from Rattle.jose_json.specs.Lemmas.Compose use chars-plain, chars-text, plain, plainc
 from Rattle.jose_json.types use BeginObj, Close, Name, Text
-from Rattle.jose_b64.specs.Rfc4648 use encode_url, sym
+from Rattle.jose_b64.specs.Rfc4648 use Bytes, decode_url, encode_url, sym, url_length
+from Rattle.jose_b64.specs.Lemmas.Exact use decode_url-encode_url, encode_url-length
+from native.List use length-append
+use Rattle.jose_jws.specs.Jws as Jws
+use Rattle.rattle_http_shared.specs.Msg as msg
+from Rattle.jose_jws.types use Jwk as KJwk, Kid as KKid
 from Rattle.jose_jws.specs.Jws use
+    check, max_body, max_url, pub_len, sig_len,
     n_alg, n_jwk, n_kid, n_kty, n_nonce, n_payload, n_protected, n_pub, n_signature, n_url, v_akp,
     v_mldsa65
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
-    Bool, List, None, Option, Some, [], cond, drop, false, length, true, ℕ, ◌++◌, ◌∷◌, ◌≡◌, ◌≤◌, refl,
+    Bool, Err, List, None, Ok, Option, Some, [], cond, drop, eqb, false, leb, length, ltb, true, ℕ, ◌&&◌, ◌++◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌<◌, refl,
     ◌%◌, ◌*◌, ◌+◌, ◌/◌
 from std.Path use ap, ◌∙◌
 
@@ -62,3 +68,164 @@ parse-header-kid pk nonce url kid hn hu hk ln lu lk =
   rw (chars-text nonce (url_tag ++ (write_text url ++ key_member pk (Kid kid))) hn ln,
       chars-text url (key_member pk (Kid kid)) hu lu,
       chars-text kid [ 125 ] hk lk) refl
+
+-- ---- Bytes
+
+-- Every element is a byte.
+abbrev pub small : List ℕ → Bool
+small [] = true
+small (c ∷ r) = ltb c 256 && small r
+
+pub small-bytes : (x : List ℕ) → small x ≡ true → Bytes x
+small-bytes [] h i b e = grind (e)
+small-bytes (c ∷ r) h zero b e = grind (h, e)
+small-bytes (c ∷ r) h (suc i) b e = small-bytes r (grind (h)) i b e
+
+small-append : (a b : List ℕ) → small a ≡ true → small b ≡ true → small (a ++ b) ≡ true
+small-append [] b ha hb = hb
+small-append (c ∷ r) b ha hb = grind (ha, small-append r b (grind (ha)) hb)
+
+small-escaped : (c : ℕ) → c < 256 → small (escaped c) ≡ true
+small-escaped c h = grind (h)
+
+small-write-body : (s : List ℕ) → small s ≡ true → small (write_body s) ≡ true
+small-write-body [] h = refl
+small-write-body (c ∷ r) h =
+  small-append (escaped c) (write_body r) (small-escaped c (grind (h))) (small-write-body r (grind (h)))
+
+small-write : (s : List ℕ) → small s ≡ true → small (write_text s) ≡ true
+small-write s h = grind (small-append (write_body s) [ 34 ] (small-write-body s h) refl)
+
+small-plain : (s : List ℕ) → plain s ≡ true → small s ≡ true
+small-plain [] h = refl
+small-plain (c ∷ r) h = grind (h, small-plain r (grind (h)))
+
+-- The kid's bytes, or none for a jwk.
+abbrev pub key_name : SignKey → List ℕ
+key_name Jwk = []
+key_name (Kid kid) = kid
+
+pub small-header : (pk nonce url : List ℕ) (key : SignKey) → small nonce ≡ true → small url ≡ true
+  → key_ok key ≡ true → small (key_name key) ≡ true → small (header pk nonce url key) ≡ true
+small-header pk nonce url Jwk hn hu hk hkn =
+  let km = jwk_tag ++ (encode_url pk ++ jwk_end) in
+  small-append open_alg_nonce (write_text nonce ++ (url_tag ++ (write_text url ++ km))) refl
+    (small-append (write_text nonce) (url_tag ++ (write_text url ++ km)) (small-write nonce hn)
+      (small-append url_tag (write_text url ++ km) refl
+        (small-append (write_text url) km (small-write url hu)
+          (small-append jwk_tag (encode_url pk ++ jwk_end) refl
+            (small-append (encode_url pk) jwk_end (small-plain (encode_url pk) (encode_url-plain pk)) refl)))))
+small-header pk nonce url (Kid kid) hn hu hk hkn =
+  let km = kid_tag ++ (write_text kid ++ [ 125 ]) in
+  small-append open_alg_nonce (write_text nonce ++ (url_tag ++ (write_text url ++ km))) refl
+    (small-append (write_text nonce) (url_tag ++ (write_text url ++ km)) (small-write nonce hn)
+      (small-append url_tag (write_text url ++ km) refl
+        (small-append (write_text url) km (small-write url hu)
+          (small-append kid_tag (write_text kid ++ [ 125 ]) refl
+            (small-append (write_text kid) [ 125 ] (small-write kid hkn) refl)))))
+
+-- ---- Lengths
+
+url_length-bound : (n m : ℕ) → n ≤ m → url_length n ≤ url_length m + 3
+url_length-bound n m h = grind (h)
+
+pub body-length : (p q s : List ℕ) → length (serialize p q s) ≡ 44 + (length p + (length q + length s))
+body-length p q s = grind (length-append, length-append p (payload_tag ++ (q ++ (signature_tag ++ (s ++ body_end)))),
+  length-append q (signature_tag ++ (s ++ body_end)), length-append s body_end)
+
+-- ---- The theorem
+
+pub check-jwk : (pk nonce url payload s : List ℕ)
+  → admissible pk nonce url Jwk payload ≡ true → length pk ≡ pub_len → length s ≡ sig_len
+  → small pk ≡ true → small nonce ≡ true → small url ≡ true → small payload ≡ true → small s ≡ true
+  → check (serialize (protected pk nonce url Jwk) (encode_url payload) (encode_url s))
+    ≡ Ok ((nonce, url, KJwk pk), payload, protected pk nonce url Jwk, encode_url payload, s)
+check-jwk pk nonce url payload s ha lk ls bk bn bu bp bs =
+  let h = header pk nonce url Jwk in
+  let un : utf8_ok nonce ≡ true = grind (ha) in
+  let uu : utf8_ok url ≡ true = grind (ha) in
+  let ln : length nonce ≤ 256 = grind (ha) in
+  let lu : length url ≤ 256 = grind (ha) in
+  let lpl : length payload ≤ 12288 = grind (ha) in
+  let lh : length h ≤ 4096 = grind (ha) in
+  let lP : length (encode_url h) ≤ 5462 = grind (encode_url-length h, lh) in
+  let lQ : length (encode_url payload) ≤ 16384 = grind (encode_url-length payload, lpl) in
+  let lS : length (encode_url s) ≡ 4412 = grind (encode_url-length s, ls) in
+  let lK : length (encode_url pk) ≡ 2603 = grind (encode_url-length pk, lk) in
+  let lB : length (serialize (encode_url h) (encode_url payload) (encode_url s)) ≤ 32768 =
+    grind (body-length (encode_url h) (encode_url payload) (encode_url s), lP, lQ, lS) in
+  let penv = parse-envelope (encode_url h) (encode_url payload) (encode_url s)
+    (encode_url-plain h) (encode_url-plain payload) (encode_url-plain s) (grind (lP)) (grind (lQ)) (grind (lS)) in
+  let phdr = parse-header-jwk pk nonce url un uu (grind (ln)) (grind (lu)) (grind (lK)) in
+  let dP : decode_url (encode_url h) ≡ Some h =
+    decode_url-encode_url h (small-bytes h (small-header pk nonce url Jwk bn bu refl refl)) in
+  let dQ : decode_url (encode_url payload) ≡ Some payload = decode_url-encode_url payload (small-bytes payload bp) in
+  let dS : decode_url (encode_url s) ≡ Some s = decode_url-encode_url s (small-bytes s bs) in
+  let dK : decode_url (encode_url pk) ≡ Some pk = decode_url-encode_url pk (small-bytes pk bk) in
+  let tB : leb (length (serialize (encode_url h) (encode_url payload) (encode_url s))) max_body ≡ true = grind (lB) in
+  let tH : leb (length h) Jws.max_header ≡ true = grind (lh) in
+  let tU : leb (length url) max_url ≡ true = grind (lu) in
+  let tL : leb (length payload) Jws.max_payload ≡ true = grind (lpl) in
+  let tK : eqb (length pk) pub_len ≡ true = grind (lk) in
+  let tS : eqb (length s) sig_len ≡ true = grind (ls) in
+  rw (tB, penv, dP, tH, phdr, dK, tK, tU, dQ, tL, dS, tS) refl
+
+pub check-kid : (pk nonce url kid payload s : List ℕ)
+  → admissible pk nonce url (Kid kid) payload ≡ true → length s ≡ sig_len
+  → small nonce ≡ true → small url ≡ true → small kid ≡ true → small payload ≡ true → small s ≡ true
+  → check (serialize (protected pk nonce url (Kid kid)) (encode_url payload) (encode_url s))
+    ≡ Ok ((nonce, url, KKid kid), payload, protected pk nonce url (Kid kid), encode_url payload, s)
+check-kid pk nonce url kid payload s ha ls bn bu bkid bp bs =
+  let h = header pk nonce url (Kid kid) in
+  let un : utf8_ok nonce ≡ true = grind (ha) in
+  let uu : utf8_ok url ≡ true = grind (ha) in
+  let uk : utf8_ok kid ≡ true = grind (ha) in
+  let ln : length nonce ≤ 256 = grind (ha) in
+  let lu : length url ≤ 256 = grind (ha) in
+  let lk : length kid ≤ 256 = grind (ha) in
+  let hk : key_ok (Kid kid) ≡ true = grind (ha) in
+  let lpl : length payload ≤ 12288 = grind (ha) in
+  let lh : length h ≤ 4096 = grind (ha) in
+  let lP : length (encode_url h) ≤ 5462 = grind (encode_url-length h, lh) in
+  let lQ : length (encode_url payload) ≤ 16384 = grind (encode_url-length payload, lpl) in
+  let lS : length (encode_url s) ≡ 4412 = grind (encode_url-length s, ls) in
+  let lB : length (serialize (encode_url h) (encode_url payload) (encode_url s)) ≤ 32768 =
+    grind (body-length (encode_url h) (encode_url payload) (encode_url s), lP, lQ, lS) in
+  let penv = parse-envelope (encode_url h) (encode_url payload) (encode_url s)
+    (encode_url-plain h) (encode_url-plain payload) (encode_url-plain s) (grind (lP)) (grind (lQ)) (grind (lS)) in
+  let phdr = parse-header-kid pk nonce url kid un uu uk (grind (ln)) (grind (lu)) (grind (lk)) in
+  let dP : decode_url (encode_url h) ≡ Some h =
+    decode_url-encode_url h (small-bytes h (small-header pk nonce url (Kid kid) bn bu hk bkid)) in
+  let dQ : decode_url (encode_url payload) ≡ Some payload = decode_url-encode_url payload (small-bytes payload bp) in
+  let dS : decode_url (encode_url s) ≡ Some s = decode_url-encode_url s (small-bytes s bs) in
+  let tB : leb (length (serialize (encode_url h) (encode_url payload) (encode_url s))) max_body ≡ true = grind (lB) in
+  let tH : leb (length h) Jws.max_header ≡ true = grind (lh) in
+  let tU : leb (length url) max_url ≡ true = grind (lu) in
+  let tL : leb (length payload) Jws.max_payload ≡ true = grind (lpl) in
+  let tS : eqb (length s) sig_len ≡ true = grind (ls) in
+  rw (tB, penv, dP, tH, phdr, tU, dQ, tL, dS, tS) refl
+
+-- ---- What the verifier then sees: the header and payload, the message that `sign_jws`'s entry
+-- records (shared `msg.jws P Q`), and the signature.
+
+pub read-back-jwk : (pk nonce url payload s : List ℕ)
+  → admissible pk nonce url Jwk payload ≡ true → length pk ≡ pub_len → length s ≡ sig_len
+  → small pk ≡ true → small nonce ≡ true → small url ≡ true → small payload ≡ true → small s ≡ true
+  → (Jws.decode (serialize (protected pk nonce url Jwk) (encode_url payload) (encode_url s)) ≡ Some ((nonce, url, KJwk pk), payload))
+    × (Jws.signing_input (serialize (protected pk nonce url Jwk) (encode_url payload) (encode_url s))
+       ≡ msg.jws (protected pk nonce url Jwk) (encode_url payload))
+    × (Jws.sig (serialize (protected pk nonce url Jwk) (encode_url payload) (encode_url s)) ≡ s)
+read-back-jwk pk nonce url payload s ha lk ls bk bn bu bp bs =
+  let c = check-jwk pk nonce url payload s ha lk ls bk bn bu bp bs in
+  (rw c refl, rw c refl, rw c refl)
+
+pub read-back-kid : (pk nonce url kid payload s : List ℕ)
+  → admissible pk nonce url (Kid kid) payload ≡ true → length s ≡ sig_len
+  → small nonce ≡ true → small url ≡ true → small kid ≡ true → small payload ≡ true → small s ≡ true
+  → (Jws.decode (serialize (protected pk nonce url (Kid kid)) (encode_url payload) (encode_url s)) ≡ Some ((nonce, url, KKid kid), payload))
+    × (Jws.signing_input (serialize (protected pk nonce url (Kid kid)) (encode_url payload) (encode_url s))
+       ≡ msg.jws (protected pk nonce url (Kid kid)) (encode_url payload))
+    × (Jws.sig (serialize (protected pk nonce url (Kid kid)) (encode_url payload) (encode_url s)) ≡ s)
+read-back-kid pk nonce url kid payload s ha ls bn bu bkid bp bs =
+  let c = check-kid pk nonce url kid payload s ha ls bn bu bkid bp bs in
+  (rw c refl, rw c refl, rw c refl)
