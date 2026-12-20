@@ -1,6 +1,7 @@
-"""Tests of jose_json's `parse` through the driver: `json HEX` answers `invalid`, or the
-document's events split by single spaces: `{` BeginObj, `[` BeginArr, `}` Close, `n:HEX` Name,
-`t:HEX` Text (HEX lowercase, empty for no bytes), `true`, `false`, `null`.
+"""Tests of jose_json through the driver. `json HEX` answers `invalid`, or the document's events
+split by single spaces: `{` BeginObj, `[` BeginArr, `}` Close, `n:HEX` Name, `t:HEX` Text (HEX
+lowercase, empty for no bytes), `true`, `false`, `null`. `json-write HEX` answers the hex of
+`write_text` of the bytes.
 
 Run from the repository root after `tools/b build //cli:josecli`:
     python3 -I tests/json.py [bazel-bin/cli/josecli]
@@ -11,6 +12,9 @@ Run from the repository root after `tools/b build //cli:josecli`:
 3. A differential test against an oracle built on Python's `json` module, on random documents in
    and just outside the subset (seeds 1 and 2): the oracle refuses numbers, duplicate names,
    lone surrogates and anything outside the limits, and builds the expected events itself.
+4. `write_text`: its output against the escaping written here, and read back by `parse` as
+   exactly the bytes, for random well-formed UTF-8 (and at the length limit); for other bytes,
+   `parse` refuses it.
 """
 
 import json
@@ -30,9 +34,9 @@ MAX_DEPTH, MAX_MEMBERS, MAX_ITEMS, MAX_VALUES, MAX_STRING = 4, 16, 16, 64, 16384
 
 # ---- The driver
 
-def run(docs):
+def run(docs, command="json"):
     """Asks the driver about each document; returns its answers, one per document."""
-    lines = "".join("json %s\n" % (d.hex() if d else "-") for d in docs)
+    lines = "".join("%s %s\n" % (command, d.hex() if d else "-") for d in docs)
     proc = subprocess.run([BINARY], input=lines.encode(), capture_output=True)
     out = proc.stdout.decode().splitlines()
     if proc.returncode != 0 or len(out) != len(docs):
@@ -321,6 +325,61 @@ def random_docs(seed, count):
     return docs
 
 
+# ---- write_text
+
+def written(s):
+    """write_text as the docs say: quotes; `"` and `\\` escaped; bytes below 20 as \\u00xx."""
+    out = bytearray(b'"')
+    for c in s:
+        if c in (0x22, 0x5C):
+            out += b'\\' + bytes([c])
+        elif c < 0x20:
+            out += b'\\u00%02x' % c
+        else:
+            out.append(c)
+    return bytes(out + b'"')
+
+
+def well_formed(s):
+    try:
+        s.decode("utf-8")
+        return True
+    except UnicodeDecodeError:
+        return False
+
+
+def write_cases():
+    rng = random.Random(3)
+    cases = [b"", b'"', b"\\", b"\x00", b"\x1f\x7f", "é😀€".encode(), b"\xc0\xaf", b"\xed\xa0\x80", b"\xff"]
+    alphabet = ['a', '"', '\\', '\x00', '\x01', '\n', '\x1f', ' ', '\x7f', 'é', '€', '😀', '\uffff', '\U0010ffff']
+    for _ in range(1500):
+        cases.append("".join(rng.choice(alphabet) for _ in range(rng.randint(0, 12))).encode())
+    for _ in range(300):
+        cases.append(bytes(rng.randrange(256) for _ in range(rng.randint(1, 6))))
+    cases += [b"a" * 16384, b"a" * 16385, b"\x00" * 16384, "é".encode() * 8192, "😀".encode() * 4097]
+    return cases
+
+
+def check_write():
+    cases = write_cases()
+    out = run(cases, "json-write")
+    bad = 0
+    texts = []
+    for s, o in zip(cases, out):
+        if o != written(s).hex():
+            bad += 1
+            print("  WRITE %r: got %s" % (s[:40], o[:80]))
+        texts.append(bytes.fromhex(o))
+    back = run(texts)
+    for s, t, o in zip(cases, texts, back):
+        want = "t:" + s.hex() if well_formed(s) and len(s) <= MAX_STRING else "invalid"
+        if o != want or o != oracle(t):
+            bad += 1
+            print("  READ BACK %r: got %s" % (s[:40], o[:80]))
+    print("write_text: %d strings written and read back, %d mismatches" % (len(cases), bad))
+    return bad
+
+
 # ---- Main
 
 def check(label, docs, wanted):
@@ -372,6 +431,7 @@ def main():
         wanted = [oracle(d) for d in docs]
         acc = sum(w != "invalid" for w in wanted)
         failures += check("random seed %d (%d accepted by the oracle)" % (seed, acc), docs, wanted)
+    failures += check_write()
     if failures:
         raise SystemExit("FAIL: %d" % failures)
     print("PASS")
