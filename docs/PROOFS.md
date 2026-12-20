@@ -217,3 +217,36 @@ whitespace or another member order; M2 (url check skipped): the seven `wrongurl`
 and kid both accepted): "header with jwk and kid" in both MODEs; M4 (duplicate overwritten): the
 seven duplicate cases; M7 (`Ok` without the entry): every `badsig` case, whose answer must be
 `badsig` with LOGLEN FILL + 1.
+
+## JWS
+
+### Planted bugs (jose_jws)
+
+Each was applied in place under the marker `PLANTING.B` (`tests/mutations_jws.py NAME`, exact
+patches against `jws/src/lib.rt`, or the twin where noted), checked with
+`tools/b build //jws:jose_jws`, and reverted with `git checkout -- jws/src jws/specs/Jws.antt`.
+Each was also built, under the marker, into an untracked copy of `cli/` whose rule has
+`proved = False` (never committed), on which `tests/jws.py` (3,579 checks) and
+`tests/interop.py` (297 checks) were run; the failure counts are theirs. Every plant is refused
+by the proof; four are invisible to the tests, for the reasons given.
+
+| Bug | Where | Caught by |
+|---|---|---|
+| **Mandatory (M1)** the signature checked over a re-serialized header: P′ = base64url of the canonical header JSON (jose_sign's form: `alg`, `nonce`, `url`, `jwk`/`kid`, minimal escaping) rebuilt from the parsed header, in place of the received `protected` string. Written inline, since jose_sign now depends on jose_jws. | `verify_jws` | proof (`verify_jws` goal `returns-then-not-ok-clause-bad`: the entry is not over `signing_input body`); `tests/jws.py` (7 failures: a header with whitespace or another member order, the jwk's members in another order, an escaped `alg`, the 4,096-byte header — each signed over its own bytes, now `badsig`). `tests/interop.py`: 0 (its headers are canonical). |
+| **Mandatory (M2)** the url check skipped | `resolve` | proof (`resolve` goal `returns`); `tests/jws.py` (32 failures). interop: 0. |
+| **Mandatory (M3)** `kid` and `jwk` both accepted (the `kid` check in `key_ref` removed) | `key_ref` | proof (`key_ref` goal `returns`). **Not the tests**, and no body can show it: `header_of` also requires exactly four members, three of them `alg`, `nonce` and `url`, so a header with both `jwk` and `kid` is refused as `malformed` by the count. The proof catches it because `key_ref`'s own contract is the twin's. |
+| **Mandatory (M7)** `Ok` without its `ok` entry: the wrapper's verdict ignored | `verify_jws` | proof (the hand answer for clause `ok` no longer type-checks: no `if-not-ok` fact); `tests/jws.py` (54); `tests/interop.py` (30) |
+| **Mandatory (M8a)** an entry for a different message: P ‖ `.` with an empty payload | `verify_jws` | proof (`returns-then-not-ok-clause-bad`); `tests/jws.py` (24); `tests/interop.py` (24) |
+| **Mandatory (M8b)** an entry for a different key: the zero key | `verify_jws` | proof (as M8a); `tests/jws.py` (24); `tests/interop.py` (30) |
+| **Mandatory (M8c)** an entry for a different signature: the zero signature | `verify_jws` | proof (as M8a); `tests/jws.py` (24); `tests/interop.py` (30) |
+| **Mandatory (M8d)** an entry for a different purpose: `sig::verify_csr_sig` (CsrSelf) over the same bytes P ‖ `.` ‖ Q | `verify_jws` | proof (the `ok` answer: no `verify_jws-ok` fact; and `returns-then-not-ok-clause-bad`: the entry's purpose is CsrSelf). **Not the tests**: the verdict on the same key, message and signature is the same, and only the log entry's purpose differs, which the driver does not print. |
+| **Mandatory (M9)** an entry index from before the call (`entry: 0`) | `verify_jws` | proof (clause `ok`: `j.2 ≡ length log.old.entries`); `tests/jws.py` (1: the `ok` at FILL > 0 prints ENTRY 0). interop: 0 (FILL 0). |
+| the LogFull check removed (a full log is reported as BadSignature: the wrapper refuses to append and answers false) | `verify_jws` | proof (`returns-then-not-ok-clause-bad`: no entry was appended); `tests/jws.py` (33: FILL 256). interop: 0. |
+| twin: `priv` admitted in `akp` (four members counted), the code unchanged | `jws/specs/Jws.antt` `akp` | proof (`akp` goals `returns-then-len-ne3`, `returns`: the code no longer computes the twin). Not the tests (the code is unchanged). |
+| R6 and R7 in the wrong order in the code (a bad `jwk` refused before a bad `alg`) | `check` | proof (`check` goal `returns-then-not-jwk_ok`); `tests/jws.py` (2: the adjacent-pair cases for rows 6 and 7). interop: 0. |
+
+Not plantable in C's code: a verification recorded in **another operation's log** (Astra's
+cross-operation variant). `verify_jws` takes the operation's `&mut CryptoLog` and has no
+`LogIds`, so it cannot open or reach another log; that the log passed is the current
+operation's own is F's obligation (INTERFACES.md I1, O2 at the wrapper's caller), not a gap
+here.
