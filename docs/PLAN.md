@@ -1,6 +1,57 @@
 # rattle-jose plan (workstream C: JOSE and codecs)
 
-Revision 1, 20 December 2026, 17:55 UTC. Author: the C lead. Time box: 21 Dec 00:30 UTC.
+Revision 2, 20 December 2026, 19:45 UTC (revision 1: 17:55 UTC, reviewed by Astra as C-R1,
+`docs/REVIEWS.md`). Author: the C lead. Time box: 21 Dec 00:30 UTC.
+
+## Revision 2: what changed after Astra's plan review (C-R1)
+
+Revision 2 records the design as built; where it differs from revision 1 below, **this section
+and §3.4′, §4′, §5′ govern**. Finding numbers are C-R1's.
+
+1. **R6 is the literal frozen row (finding 1).** `alg` must be exactly the string `ML-DSA-65`;
+   absent, `null`, any non-string or another string is `BadSignatureAlgorithm`, and wins over a
+   bad `jwk`.
+2. **The key-form rule moves after the url (finding 2).** R10a `WrongKeyForm` (F: `400
+   malformed`) comes after R9 `WrongUrl` and before account lookup, as INTERFACES' F section
+   places key resolution. C-CR2 now asks only that ACME.md row 10 name it.
+3. **One R4 step for check and nonce (finding 3).** `read_protected` is one twin function;
+   `check` and `protected_nonce` are both defined through it, and the twin lemmas (`jws/lemmas/
+   Nonce.antt`) prove `check b ≡ Ok c → protected_nonce b ≡ Nonce (c's nonce)` and
+   `check b ≡ Err Unreadable ↔ protected_nonce b ≡ Unparseable`. The R4 refusal has its own
+   name, `Unreadable`, distinct from R8's `Malformed`. Outer-envelope defects that the JSON
+   subset refuses (a duplicate member anywhere, a number, invalid UTF-8) make the body
+   `Unreadable`, so no nonce is identified: recorded as a C-note for F.
+4. **Sizes in the twin (finding 4).** The body bound (32,768) is R4; `url` longer than 256 bytes
+   is R8 `Malformed` (PROFILE's URL row), before the url comparison. F validates the nonce's
+   form (22 base64url characters of 16 bytes) at row 5; C only requires it to be a string.
+5. **The contract (finding 5).** Stated by matching the pre-signature verdict, capacity and
+   result; scoped quantifiers; `decode` as `Some (…)`; exact incoming-body equality in the
+   postcondition (not in `JwsVerified`, which carries no body); **for calls that return**
+   (the I1 wrapper is `#[partial]`). `JwsError` is `Refused(Refusal) | LogFull | BadSignature`.
+6. **F-side obligations (finding 6)** are listed in §5′ and in the handoff.
+7. **M1 split (finding 7).** (a) the RFC 9964 A.1 ML-DSA-65 JWS verifies through the I1 wrapper
+   on its exact components; (b) `jwsverify` refuses it (`malformed`: no nonce or url); (c)
+   profile-conforming JWSs, including other member orders, verify (tests/jws.py).
+8. **Thumbprint vectors (finding 8).** All three A.1 kids by hashlib; the driver for ML-DSA-65.
+   The zero-seed key generation check is dropped (I1's entropy stays encapsulated).
+9. **Signing input wording (finding 9).** The ASCII bytes of the extracted `protected` and
+   `payload` string values, one `.` between. Outer `\uXXXX` escapes are tested.
+10. **Closed member sets (finding 10)** are documented in SPEC-REVIEW as profile restrictions;
+    a ruling on deviation identifiers is requested (C-CR3).
+11. **JSON definitions (finding 11)** as built by J: scalar depth 0, a container 1 + its deepest
+    child (an empty container 1); each value counted once (containers included, names and
+    closes not); per document; recursion by depth with per-character fuel proved adequate.
+12. **Codecs (finding 12):** B's exactness theorems carry the byte hypothesis; PEM decodes any
+    non-empty chain, and the two-certificate check is F's (handoff).
+13. **SHA-256 (finding 13):** as built by S, usize lengths, `requires length ≤ 2^61 − 1`,
+    discharged in `jose_thumb` (the input is always 2,643 bytes) and the driver.
+14. **Signing (finding 14):** `jose_sign` (worker J) is parameterised by the key's public bytes
+    and states refused, full-log, primitive-error and success equations separately.
+15. **Boundaries, precedence, plants (finding 15)** in tests/jws.py (S) and tests/mutations_jws.py
+    (B). The cross-operation log variant is F's obligation (verify_jws has no `LogIds`).
+16. **C-CR1 (finding 16):** `LogFull` after the verdict, before the signature, log unchanged.
+17. **Order of work (finding 18):** a new crate `jose_obj` (object members over events, worker J)
+    took the event walking off `jose_jws`; `jose_jws` does not depend on SHA-256, PEM or signing.
 Frozen inputs: rattle-http `docs/` at 6b82fbb (PROFILE revision 5, INTERFACES revision 3 with
 CR-1, ACME.md, THEOREM.md, CONVENTIONS.md, MANIFEST.md); the shared crate at e8a359b (I1 gate
 passed, WORKSTREAMS.md F-I1-GATE).
@@ -397,3 +448,73 @@ Bazel server; final verdict builds happen with no worker editing.
 ## 12. Claims table (initial; maintained in README.md)
 
 Every row starts **Open** and names its target (P1–P10). Statuses per CONVENTIONS.md.
+
+## 3.4′ The JWS twin as built (`jws/specs/Jws.antt`, revision 2)
+
+Over jose_json's `parse`, jose_obj's `object`/`lookup`/`lookup_text` (each member's value seen
+as `VText s`, `VFlat` pairs of strings, or `VOther`) and jose_b64's `decode_url`:
+
+| Row | Twin | Refusal |
+|---|---|---|
+| R4 | `read_protected body`: `length body ≤ 32,768`; `parse body`; `object`; `protected` is `VText p`; `decode_url p` of at most 4,096 bytes; `parse`; `object` → `(p, efs, hfs)` | `Unreadable` |
+| R6 | `alg_ok hfs`: `alg` is `VText` equal to `ML-DSA-65` | `BadSignatureAlgorithm` |
+| R7 | `jwk_ok hfs`: no `jwk`, or `VFlat kvs` with `akp kvs` (3 pairs; `kty` = `AKP`, `alg` = `ML-DSA-65`, `pub` canonical base64url of 1,952 bytes) | `BadPublicKey` |
+| R8 | `header_of hfs` (4 members; `nonce`, `url` strings; `url` ≤ 256 bytes; `key_ref`: `jwk` without `kid`, or `kid` string without `jwk`) and `body_of efs` (3 members; `payload` canonical base64url ≤ 12,288 bytes; `signature` canonical base64url of 3,309 bytes) | `Malformed` |
+| R9 | `resolve`: `same url expected` | `WrongUrl` |
+| R10 | `resolve`: `jwk` iff the route expects one | `WrongKeyForm` |
+| R10 | `resolve`: `kid` → `accounts kid` | `AccountDoesNotExist` |
+
+`check` is R4–R8 (`Result Checked Refusal`, `Checked = (header, payload bytes, p, q, sig)`);
+`decode`, `Accepts`, `signing_input` (`p ++ "." ++ q`) and `sig` are its projections; `verdict` is
+`check` then `resolve`, giving the selected key; `protected_nonce` reads `nonce` from
+`read_protected`'s header.
+
+## 4′ The contracts as built
+
+```rust
+// jose_jws (jws/src/lib.rt). Refusal = Unreadable | BadSignatureAlgorithm | BadPublicKey |
+// Malformed | WrongUrl | WrongKeyForm | AccountDoesNotExist; JwsError = Refused(Refusal) |
+// LogFull | BadSignature; KeyRef = Jwk(Public65) | Kid(Vec<u8>).
+pub fn check(body: &[u8]) -> Result<Checked, Refusal>          ensures { result ≡ jws.check body.now }
+pub fn protected_nonce(body: &[u8]) -> ProtectedNonce          ensures { result ≡ jws.protected_nonce body.now }
+pub trait KeyLookup { ghost accounts; ghost expects;
+    fn account_key(&self, kid: &[u8]) -> Option<Public65> ensures { result ≡ accounts self.now kid.now };
+    fn expects_jwk(&self) -> bool                         ensures { result ≡ expects self.now }; }
+#[partial]
+pub fn verify_jws<K: KeyLookup>(log: &mut CryptoLog, body: &[u8], expected_url: &[u8], keys: &K)
+    -> Result<JwsVerified, JwsError>
+  // V = jws.verdict body expected_url (accounts keys) (expects keys)
+  ensures id      { log.new.id ≡ log.old.id }
+  ensures refused { (r) → result ≡ Err (Refused r) → (V ≡ Err r) × (log.new.entries ≡ log.old.entries) }
+  ensures full    { result ≡ Err LogFull → (Passed V) × (LOG_LIMIT ≤ length log.old.entries) × (log.new.entries ≡ log.old.entries) }
+  ensures bad     { result ≡ Err BadSignature → (k) × (c) × (V ≡ Ok (c, k))
+                    × (log.new.entries ≡ log.old.entries ++ [ jws_entry k (signing_input body) (sig body) false ]) }
+  ensures ok      { (j) → result ≡ Ok j → (k) × (c) × (V ≡ Ok (c, k)) × (decode body ≡ Some (j.0, j.1))
+                    × (j.0.1 ≡ expected_url) × (j.2 ≡ length log.old.entries)
+                    × (log.new.entries ≡ log.old.entries ++ [ jws_entry k (signing_input body) (sig body) true ]) }
+```
+
+`jws_entry k m s ok` is `specs.sig.entry Verify Jws k m s ok` of the shared crate. Together the
+clauses are two-sided: if `V` is a refusal the result is exactly that refusal with the log
+unchanged; if `V` passes, the result is `LogFull` (log full, unchanged) or the log gains exactly
+one Jws Verify entry over the selected key, the received signing input and signature, at index
+`length log.old.entries`, and the result is `Ok` or `BadSignature` as that entry's `ok` is true
+or false. O1 is proved (the wrapper builds M from the two received strings; the key is the
+`jwk`'s or `account_key`'s); O2 above the wrapper is proved; inside it, H-WRAP-VERIFY; the
+primitive, H-MLDSA-VERIFY. The other crates' contracts are in their READMEs' rows (README.md).
+
+## 5′ Interface notes as built
+
+- **F's error mapping:** `Refused(Unreadable)` → `400 malformed`, no nonce identified;
+  `Refused(BadSignatureAlgorithm)` → `400 badSignatureAlgorithm`; `Refused(BadPublicKey)` →
+  `400 badPublicKey`; `Refused(Malformed)` and `Refused(WrongKeyForm)` → `400 malformed`;
+  `Refused(WrongUrl)` and `BadSignature` → `401 unauthorized` with `WWW-Authenticate`;
+  `Refused(AccountDoesNotExist)` → `400 accountDoesNotExist`; `LogFull` → `500 serverInternal`.
+- **F-side obligations (C-R1 finding 6; THEOREM.md I-7):** the `log` is the operation's own, with
+  the id recorded at opening; `accounts` is the current map from account URL (`kid`) to key and
+  `expects` is exactly "this route is newAccount"; `expected_url` is the advertised absolute URL
+  of the resource the request is dispatched to; the nonce F invalidates is `protected_nonce` of
+  the same body; the payload F decodes is `j.payload`. The two-certificate chain check after
+  `decode_chain` is F's.
+- **Proposals (WORKSTREAMS.md):** C-CR1 (`LogFull` → `500`), C-CR2 (ACME.md row 10 names the
+  key-form refusal), C-CR3 (whether the closed member sets need deviation identifiers).
