@@ -1,0 +1,96 @@
+"""The planted bugs of jose_jws (docs/PROOFS.md, "JWS"; PLAN.md §8, M1-M3, M7-M9 and more), as
+exact patches: applies bug N to the working tree of the shared checkout, in place.
+
+    echo B > PLANTING.B                     # worker B's marker; the lead does not build meanwhile
+    python3 -I tests/mutations_jws.py N
+    tools/b build //jws:jose_jws            # the proof
+    # the tests, on a driver built from the planted tree without proofs (an untracked copy of
+    # cli/ whose rule has `proved = False`; never committed): JOSECLI=… tests/jws.py, interop.py
+    git checkout -- jws && git status --short jws      # restore: clean
+    rm PLANTING.B
+
+Each replacement must match exactly once, or nothing is written.
+"""
+
+import pathlib
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+CODE = "jws/src/lib.rt"
+TWIN = "jws/specs/Jws.antt"
+CALL = "    let ok = sig::verify_jws(log, &pk, c.protected.as_slice(), c.payload_text.as_slice(), &signature);\n"
+
+BUGS = {
+    "M1": ("the signature checked over a re-serialized header: P' = base64url of the canonical header "
+           "JSON (jose_sign's form: alg, nonce, url, jwk|kid, minimal escaping) rebuilt from the parsed "
+           "header, in place of the received `protected` string (written inline: jose_sign now depends "
+           "on jose_jws, so jose_jws cannot depend on it)",
+           [(CODE, CALL,
+             "    let mut hj: Vec<u8> = copy(b\"{\\\"alg\\\":\\\"ML-DSA-65\\\",\\\"nonce\\\":\");\n"
+             "    hj.extend_from_slice(jose_json::write_text(c.header.nonce.as_slice()).as_slice());\n"
+             "    hj.extend_from_slice(b\",\\\"url\\\":\");\n"
+             "    hj.extend_from_slice(jose_json::write_text(c.header.url.as_slice()).as_slice());\n"
+             "    match &c.header.key {\n"
+             "        KeyRef::Jwk(k) => {\n"
+             "            hj.extend_from_slice(b\",\\\"jwk\\\":{\\\"kty\\\":\\\"AKP\\\",\\\"alg\\\":\\\"ML-DSA-65\\\",\\\"pub\\\":\\\"\");\n"
+             "            hj.extend_from_slice(jose_b64::encode_url(&k.to_bytes()).as_slice());\n"
+             "            hj.extend_from_slice(b\"\\\"}}\");\n"
+             "        }\n"
+             "        KeyRef::Kid(i) => {\n"
+             "            hj.extend_from_slice(b\",\\\"kid\\\":\");\n"
+             "            hj.extend_from_slice(jose_json::write_text(i.as_slice()).as_slice());\n"
+             "            hj.push(125u8);\n"
+             "        }\n"
+             "    }\n"
+             "    let rebuilt = jose_b64::encode_url(hj.as_slice());\n"
+             "    let ok = sig::verify_jws(log, &pk, rebuilt.as_slice(), c.payload_text.as_slice(), &signature);\n")]),
+    "M2": ("the url check skipped (`resolve` never answers WrongUrl)",
+           [(CODE, "    if !same(c.header.url.as_slice(), expected_url) {\n", "    if false {\n")]),
+    "M3": ("`kid` and `jwk` both accepted (`key_ref`'s check for a `kid` beside the `jwk` removed)",
+           [(CODE, "            if has_member(hfs, b\"kid\") {\n                return None;\n            }\n", "")]),
+    "M7": ("`Ok` without its ok entry: the wrapper's verdict ignored",
+           [(CODE, "    if !ok {\n        return Err(JwsError::BadSignature);\n    }\n", "    let _ = ok;\n")]),
+    "M8a": ("an entry for a different message: the signature checked over P ‖ \".\" with an empty payload",
+            [(CODE, CALL, "    let ok = sig::verify_jws(log, &pk, c.protected.as_slice(), b\"\", &signature);\n")]),
+    "M8b": ("an entry for a different key: the zero key",
+            [(CODE, CALL, "    let _ = pk;\n    let ok = sig::verify_jws(log, &Public65::from_bytes([0u8; 1952]), c.protected.as_slice(), c.payload_text.as_slice(), &signature);\n")]),
+    "M8c": ("an entry for a different signature: the zero signature",
+            [(CODE, CALL, "    let _ = signature;\n    let ok = sig::verify_jws(log, &pk, c.protected.as_slice(), c.payload_text.as_slice(), &Sig65::from_bytes([0u8; 3309]));\n")]),
+    "M8d": ("an entry for a different purpose: `sig::verify_csr_sig` (CsrSelf) on the same bytes P ‖ \".\" ‖ Q",
+            [(CODE, CALL,
+              "    let mut m = copy(c.protected.as_slice());\n    m.push(46u8);\n"
+              "    m.extend_from_slice(c.payload_text.as_slice());\n"
+              "    let ok = sig::verify_csr_sig(log, &pk, m.as_slice(), &signature);\n")]),
+    "M9": ("an entry index from before the call (`entry: 0`)",
+           [(CODE, "    Ok(JwsVerified { header, payload, entry })\n",
+             "    let _ = entry;\n    Ok(JwsVerified { header, payload, entry: 0 })\n")]),
+    "LF": ("the LogFull check removed: a full log is reported as BadSignature (the wrapper refuses to append)",
+           [(CODE, "    if log.len() >= LOG_LIMIT {\n        return Err(JwsError::LogFull);\n    }\n", "")]),
+    "PRIV": ("twin: `priv` admitted in `akp` (four members counted), the code unchanged",
+             [(TWIN, "akp kvs =\n  cond (eqb (length kvs) 3)", "akp kvs =\n  cond (eqb (length kvs) 4)")]),
+    "R67": ("R6 and R7 in the wrong order in the code (a bad jwk refused before a bad alg)",
+            [(CODE,
+              "    if !alg_ok(r.2.as_slice()) {\n        return Err(Refusal::BadSignatureAlgorithm);\n    }\n"
+              "    if !jwk_ok(r.2.as_slice()) {\n        return Err(Refusal::BadPublicKey);\n    }\n",
+              "    if !jwk_ok(r.2.as_slice()) {\n        return Err(Refusal::BadPublicKey);\n    }\n"
+              "    if !alg_ok(r.2.as_slice()) {\n        return Err(Refusal::BadSignatureAlgorithm);\n    }\n")]),
+}
+
+
+def main():
+    if len(sys.argv) != 2 or sys.argv[1] not in BUGS:
+        raise SystemExit(f"usage: mutations_jws.py N, N one of {list(BUGS)}")
+    name, patches = BUGS[sys.argv[1]]
+    texts = {}
+    for path, old, new in patches:
+        text = texts.get(path) or (ROOT / path).read_text()
+        if text.count(old) != 1:
+            raise SystemExit(f"bug {sys.argv[1]}: the text to replace occurs {text.count(old)} times in {path}")
+        texts[path] = text.replace(old, new)
+    for path, text in texts.items():
+        (ROOT / path).write_text(text)
+    print(f"planted bug {sys.argv[1]}: {name}")
+
+
+if __name__ == "__main__":
+    main()
