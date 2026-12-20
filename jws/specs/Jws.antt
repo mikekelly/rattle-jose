@@ -1,0 +1,340 @@
+-- JWS verification in rattle-http's JOSE profile (PROFILE.md "JOSE profile", "Size limits"),
+-- in ACME.md's refusal order ("Request errors, in dispatch order", rows 4 and 6–11), written
+-- from RFC 7515 §5.2 and §7.2.2 (flattened JSON), RFC 8555 §6.2–6.4, RFC 9964 §3 and §5 (AKP
+-- keys, ML-DSA-65) and RFC 7517.
+--
+-- A body is read by jose_json's twin `parse` (the bounded JSON subset, duplicate names refused)
+-- and jose_obj's `object` (each member's name, and its value as a string, an object of strings
+-- or anything else); base64url is jose_b64's canonical `decode_url`. In order:
+--
+--   R4  `read_protected`: the body (≤ 32,768 bytes) is an object with a `protected` string,
+--       canonical base64url of at most 4,096 bytes, which are themselves a JSON object, the
+--       header. Else `Unreadable` (ACME.md row 4: no nonce can be identified).
+--   R6  the header's `alg` is exactly the string "ML-DSA-65". Else `BadSignatureAlgorithm`
+--       (absent, not a string, or another string).
+--   R7  a `jwk`, if there is one, is exactly the AKP ML-DSA-65 public key: an object of three
+--       strings `kty` "AKP", `alg` "ML-DSA-65" and `pub`, canonical base64url of 1,952 bytes.
+--       Else `BadPublicKey` (so `priv`, `kid`, `use` or any other member is refused here).
+--   R8  the envelope has exactly `protected`, `payload` and `signature`, all strings; the header
+--       has exactly `alg`, `nonce`, `url` and one of `jwk` or `kid`, the last three strings
+--       (or the key object); `url` is at most 256 bytes; `payload` is canonical base64url of at
+--       most 12,288 bytes; `signature` canonical base64url of exactly 3,309 bytes. Else
+--       `Malformed`. Exactly these members: the counts and the lookups together, since
+--       `parse` refuses duplicate names.
+--   R9  `url` is byte for byte the expected URL. Else `WrongUrl`.
+--   R10 the key form is the route's (`jwk` exactly where the route expects one, RFC 8555 §6.2):
+--       else `WrongKeyForm`; a `kid` names a known account: else `AccountDoesNotExist`.
+--   R11 the signature, by the I1 wrapper (the code), over `signing_input`: the received
+--       `protected` string ‖ "." ‖ the received `payload` string (RFC 7515 §5.2), never
+--       rebuilt from decoded bytes.
+--
+-- `check` is R4–R8, `verdict` R4–R10 with the key that the header selects.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, eqb, false, leb, length, true, ℕ,
+    ◌&&◌, ◌++◌, ◌∷◌, ◌≡◌, ⊤
+from Rattle.jose_json.specs.Rfc8259 use parse, same
+from Rattle.jose_b64.specs.Rfc4648 use decode_url
+from Rattle.jose_obj.specs.Obj use lookup, lookup_text, object
+from Rattle.jose_obj.types use Val, VFlat, VOther, VText
+from Rattle.rattle_http_shared.specs.Sig use Entry, entry
+from Rattle.rattle_http_shared.types use Verify
+from Rattle.rattle_http_shared.types use Jws as PurposeJws
+from Rattle.jose_jws.types use
+    AccountDoesNotExist, BadPublicKey, BadSignatureAlgorithm, Jwk, KeyRef, Kid, Malformed, Missing,
+    NotText, Nonce, ProtectedNonce, Refusal, Unparseable, Unreadable, WrongKeyForm, WrongUrl
+
+-- ---- Names and values (ASCII)
+
+abbrev pub n_protected : List ℕ
+n_protected = [ 112, 114, 111, 116, 101, 99, 116, 101, 100 ]
+
+abbrev pub n_payload : List ℕ
+n_payload = [ 112, 97, 121, 108, 111, 97, 100 ]
+
+abbrev pub n_signature : List ℕ
+n_signature = [ 115, 105, 103, 110, 97, 116, 117, 114, 101 ]
+
+abbrev pub n_alg : List ℕ
+n_alg = [ 97, 108, 103 ]
+
+abbrev pub n_nonce : List ℕ
+n_nonce = [ 110, 111, 110, 99, 101 ]
+
+abbrev pub n_url : List ℕ
+n_url = [ 117, 114, 108 ]
+
+abbrev pub n_jwk : List ℕ
+n_jwk = [ 106, 119, 107 ]
+
+abbrev pub n_kid : List ℕ
+n_kid = [ 107, 105, 100 ]
+
+abbrev pub n_kty : List ℕ
+n_kty = [ 107, 116, 121 ]
+
+abbrev pub n_pub : List ℕ
+n_pub = [ 112, 117, 98 ]
+
+-- "AKP"
+abbrev pub v_akp : List ℕ
+v_akp = [ 65, 75, 80 ]
+
+-- "ML-DSA-65"
+abbrev pub v_mldsa65 : List ℕ
+v_mldsa65 = [ 77, 76, 45, 68, 83, 65, 45, 54, 53 ]
+
+-- ---- Limits (PROFILE.md "Size limits", C's rows; the URL row)
+
+abbrev pub max_body : ℕ
+max_body = 32768
+
+abbrev pub max_header : ℕ
+max_header = 4096
+
+abbrev pub max_url : ℕ
+max_url = 256
+
+abbrev pub max_payload : ℕ
+max_payload = 12288
+
+abbrev pub sig_len : ℕ
+sig_len = 3309
+
+abbrev pub pub_len : ℕ
+pub_len = 1952
+
+-- ---- What the decision is made of
+
+-- The members of an object, as jose_obj reads them.
+abbrev pub Fields : Type 0
+Fields = List (List ℕ × Val)
+
+-- A protected header that `check` accepted: nonce, url, and the key (the jwk's public key
+-- bytes, or the kid).
+abbrev pub Header : Type 0
+Header = List ℕ × List ℕ × KeyRef
+
+-- What `check` accepts: the header, the payload's bytes, the received `protected` and
+-- `payload` strings, and the signature's bytes.
+abbrev pub Checked : Type 0
+Checked = Header × List ℕ × List ℕ × List ℕ × List ℕ
+
+-- The string, if a member is one.
+abbrev pub text_val : Option Val → Option (List ℕ)
+text_val None = None
+text_val (Some (VText s)) = Some s
+text_val (Some (VFlat kvs)) = None
+text_val (Some VOther) = None
+
+-- Whether a member is present.
+abbrev pub present : Option Val → Bool
+present None = false
+present (Some v) = true
+
+-- Whether a member is present and is the string `b`.
+abbrev pub opt_same : Option (List ℕ) → List ℕ → Bool
+opt_same None b = false
+opt_same (Some a) b = same a b
+
+-- ---- R4
+
+-- The header of `protected` string `p`: its bytes (at most 4,096) parse as an object.
+abbrev pub read_header : List ℕ → Fields → Option (List ℕ × Fields × Fields)
+read_header p efs =
+  elim (decode_url p) [
+      None ↦ None
+    | Some hb ↦ cond (leb (length hb) max_header)
+        (elim (parse hb) [
+            None ↦ None
+          | Some hevs ↦ elim (object hevs) [ None ↦ None | Some hfs ↦ Some (p, efs, hfs) ]
+          ])
+        None
+    ]
+
+-- The envelope's `protected` string, the envelope's members and the header's members.
+abbrev pub read_envelope : List ℕ → Option (List ℕ × Fields × Fields)
+read_envelope body =
+  elim (parse body) [
+      None ↦ None
+    | Some evs ↦ elim (object evs) [
+          None ↦ None
+        | Some efs ↦ elim (text_val (lookup n_protected efs)) [
+              None ↦ None
+            | Some p ↦ read_header p efs
+            ]
+        ]
+    ]
+
+abbrev pub read_protected : List ℕ → Option (List ℕ × Fields × Fields)
+read_protected body = cond (leb (length body) max_body) (read_envelope body) None
+
+-- ---- R6
+
+abbrev pub alg_ok : Fields → Bool
+alg_ok hfs = opt_same (text_val (lookup n_alg hfs)) v_mldsa65
+
+-- ---- R7
+
+-- A canonical base64url public key of 1,952 bytes. Every such string of bytes is a valid FIPS
+-- 204 pkEncode output (ρ and 256·6 ten-bit coefficients), so this is its whole encoding check.
+abbrev pub pub_key : List ℕ → Option (List ℕ)
+pub_key t =
+  elim (decode_url t) [
+      None ↦ None
+    | Some k ↦ cond (eqb (length k) pub_len) (Some k) None
+    ]
+
+-- The AKP ML-DSA-65 public key of a jwk's members: exactly kty, alg and pub.
+abbrev pub akp : List (List ℕ × List ℕ) → Option (List ℕ)
+akp kvs =
+  cond (eqb (length kvs) 3)
+    (cond (opt_same (lookup_text n_kty kvs) v_akp && opt_same (lookup_text n_alg kvs) v_mldsa65)
+      (elim (lookup_text n_pub kvs) [ None ↦ None | Some t ↦ pub_key t ])
+      None)
+    None
+
+abbrev pub flat_key : Val → Option (List ℕ)
+flat_key (VText s) = None
+flat_key (VFlat kvs) = akp kvs
+flat_key VOther = None
+
+-- No jwk, or the AKP key.
+abbrev pub jwk_ok : Fields → Bool
+jwk_ok hfs =
+  elim (lookup n_jwk hfs) [
+      None ↦ true
+    | Some v ↦ elim (flat_key v) [ None ↦ false | Some k ↦ true ]
+    ]
+
+-- ---- R8
+
+-- Exactly one of jwk (the key) and kid (a string).
+abbrev pub key_ref : Fields → Option KeyRef
+key_ref hfs =
+  elim (lookup n_jwk hfs) [
+      Some v ↦ elim (lookup n_kid hfs) [
+          Some w ↦ None
+        | None ↦ elim (flat_key v) [ None ↦ None | Some k ↦ Some (Jwk k) ]
+        ]
+    | None ↦ elim (text_val (lookup n_kid hfs)) [ None ↦ None | Some k ↦ Some (Kid k) ]
+    ]
+
+-- The header's four members.
+abbrev pub header_of : Fields → Option Header
+header_of hfs =
+  cond (eqb (length hfs) 4)
+    (elim (text_val (lookup n_nonce hfs)) [
+        None ↦ None
+      | Some n ↦ elim (text_val (lookup n_url hfs)) [
+            None ↦ None
+          | Some u ↦ cond (leb (length u) max_url)
+              (elim (key_ref hfs) [ None ↦ None | Some k ↦ Some (n, u, k) ])
+              None
+          ]
+      ])
+    None
+
+-- The envelope's other two members: the payload string, its bytes, the signature's bytes.
+abbrev pub body_of : Fields → Option (List ℕ × List ℕ × List ℕ)
+body_of efs =
+  cond (eqb (length efs) 3)
+    (elim (text_val (lookup n_payload efs)) [
+        None ↦ None
+      | Some q ↦ elim (text_val (lookup n_signature efs)) [
+            None ↦ None
+          | Some s ↦ elim (decode_url q) [
+                None ↦ None
+              | Some pl ↦ cond (leb (length pl) max_payload)
+                  (elim (decode_url s) [
+                      None ↦ None
+                    | Some sg ↦ cond (eqb (length sg) sig_len) (Some (q, pl, sg)) None
+                    ])
+                  None
+              ]
+          ]
+      ])
+    None
+
+abbrev pub shape : List ℕ × Fields × Fields → Result Checked Refusal
+shape r =
+  elim (header_of r.2) [
+      None ↦ Err Malformed
+    | Some h ↦ elim (body_of r.1) [
+          None ↦ Err Malformed
+        | Some b ↦ Ok (h, b.1, r.0, b.0, b.2)
+        ]
+    ]
+
+-- ---- R4–R8, and what they decide
+
+abbrev pub check : List ℕ → Result Checked Refusal
+check body =
+  elim (read_protected body) [
+      None ↦ Err Unreadable
+    | Some r ↦ cond (alg_ok r.2)
+        (cond (jwk_ok r.2) (shape r) (Err BadPublicKey))
+        (Err BadSignatureAlgorithm)
+    ]
+
+-- The header and payload of an accepted body (INTERFACES.md "C's result": specs.jws.decode).
+abbrev pub decode : List ℕ → Option (Header × List ℕ)
+decode body = elim (check body) [ Ok c ↦ Some (c.0, c.1) | Err e ↦ None ]
+
+-- The body is in the profile (specs.jws.Accepts).
+abbrev pub Accepts : List ℕ → Type 0
+Accepts body = (decode body ≡ None) → ⊥
+
+-- M = ASCII(protected) ‖ "." ‖ ASCII(payload), as received; empty for a refused body.
+abbrev pub signing_input : List ℕ → List ℕ
+signing_input body = elim (check body) [ Ok c ↦ c.2 ++ (46 ∷ c.3) | Err e ↦ [] ]
+
+-- The signature's bytes; empty for a refused body.
+abbrev pub sig : List ℕ → List ℕ
+sig body = elim (check body) [ Ok c ↦ c.4 | Err e ↦ [] ]
+
+-- ---- R9, R10
+
+-- The key that an accepted header selects at `url`, for a route that expects a jwk exactly
+-- when `expects`, with `accounts` the account keys by kid.
+abbrev pub resolve : Checked → List ℕ → (List ℕ → Option (List ℕ)) → Bool → Result (List ℕ) Refusal
+resolve c url accounts expects =
+  cond (same c.0.1 url)
+    (elim c.0.2 [
+        Jwk k ↦ cond expects (Ok k) (Err WrongKeyForm)
+      | Kid i ↦ cond expects (Err WrongKeyForm)
+          (elim (accounts i) [ None ↦ Err AccountDoesNotExist | Some k ↦ Ok k ])
+      ])
+    (Err WrongUrl)
+
+-- R4–R10: what was accepted, and the key; or the first refusal.
+abbrev pub verdict : List ℕ → List ℕ → (List ℕ → Option (List ℕ)) → Bool → Result (Checked × List ℕ) Refusal
+verdict body url accounts expects =
+  elim (check body) [
+      Err e ↦ Err e
+    | Ok c ↦ elim (resolve c url accounts expects) [ Err e ↦ Err e | Ok k ↦ Ok (c, k) ]
+    ]
+
+-- ---- The nonce, for F (ACME.md rows 4 and 5): from the same R4 step as `check`.
+
+abbrev pub nonce_of : Option Val → ProtectedNonce
+nonce_of None = Missing
+nonce_of (Some (VText s)) = Nonce s
+nonce_of (Some (VFlat kvs)) = NotText
+nonce_of (Some VOther) = NotText
+
+abbrev pub protected_nonce : List ℕ → ProtectedNonce
+protected_nonce body =
+  elim (read_protected body) [ None ↦ Unparseable | Some r ↦ nonce_of (lookup n_nonce r.2) ]
+
+-- ---- The log entry of the signature check (INTERFACES.md I1, purpose Jws)
+
+-- A Verify entry for purpose Jws over key `k`, message `m` and signature `s`, with verdict `ok`.
+abbrev pub jws_entry : List ℕ → List ℕ → List ℕ → Bool → Entry
+jws_entry k m s ok = entry Verify PurposeJws k m s ok
+
+-- Whether a verdict passed.
+abbrev pub Passed : Result (Checked × List ℕ) Refusal → Type 0
+Passed (Ok p) = ⊤
+Passed (Err e) = ⊥

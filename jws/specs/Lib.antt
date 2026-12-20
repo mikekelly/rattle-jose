@@ -1,0 +1,4 @@
+-- The twin of JWS verification in the JOSE profile (specs/Jws.antt).
+pub mod Jws
+pub use Rattle.jose_jws.specs.Jws as Jws
+pub mod Lemmas

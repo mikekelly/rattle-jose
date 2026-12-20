@@ -1,0 +1,572 @@
+//! JWS verification for the ACME server, in rattle-http's JOSE profile (INTERFACES.md "C's
+//! result", PROFILE.md "JOSE profile"): `verify_jws` decides in ACME.md's refusal order and
+//! checks the signature through the I1 wrapper `rattle_http_shared::sig::verify_jws`, over the
+//! received `protected` and `payload` strings; `protected_nonce` gives F the header's nonce
+//! from the same first step. Every function computes the twin `specs/Jws.antt`.
+//!
+//! JOSE stays pure: no nonce store, and accounts only through the `KeyLookup` parameter.
+
+#![targets("x86_64-linux")]
+
+use core::marker::Model;
+use jose_b64::decode_url;
+use jose_json::{copy, parse, same};
+use jose_obj::{lookup, lookup_text, object, Val};
+use rattle_http_shared::keys::{Public65, Sig65};
+use rattle_http_shared::sig::{self, CryptoLog};
+use rattle_http_shared::LOG_LIMIT;
+
+ghost { use Rattle.jose_jws.specs.Jws as jws };
+ghost { use Rattle.jose_obj.specs.Obj as obj };
+ghost { use Rattle.rattle_http_shared.types as st };
+
+/// The key that a protected header names: the public key bytes of its `jwk`, or its `kid`.
+#[derive(Drop)]
+pub enum KeyRef {
+    Jwk(Public65),
+    Kid(Vec<u8>),
+}
+
+/// A refusal before the signature, in ACME.md's order (rows 4, 6–10). F's responses:
+/// `Unreadable`, `Malformed` and `WrongKeyForm` are `400 malformed` (`Unreadable` with no nonce
+/// identified); `BadSignatureAlgorithm`, `BadPublicKey` and `AccountDoesNotExist` their ACME
+/// errors; `WrongUrl` `401 unauthorized`.
+#[derive(Clone, Copy)]
+pub enum Refusal {
+    Unreadable,
+    BadSignatureAlgorithm,
+    BadPublicKey,
+    Malformed,
+    WrongUrl,
+    WrongKeyForm,
+    AccountDoesNotExist,
+}
+
+/// Why `verify_jws` gave no `JwsVerified`: a refusal before the signature (the twin's first
+/// failing row), a full log (C-CR1: `500 serverInternal`), or a signature that did not verify
+/// (row 11: `401 unauthorized`).
+#[derive(Clone, Copy)]
+pub enum JwsError {
+    Refused(Refusal),
+    LogFull,
+    BadSignature,
+}
+
+/// The protected header's nonce, as F reads it before verification (ACME.md rows 4–5).
+#[derive(Drop)]
+pub enum ProtectedNonce {
+    /// No protected header could be read: no nonce is identified.
+    Unparseable,
+    /// The header has no `nonce`.
+    Missing,
+    /// The header's `nonce` is not a string.
+    NotText,
+    /// The header's `nonce` string.
+    Nonce(Vec<u8>),
+}
+
+/// An accepted protected header: nonce, url and key. `alg` is always "ML-DSA-65".
+#[derive(Drop)]
+pub struct ProtectedHeader {
+    nonce: Vec<u8>,
+    url: Vec<u8>,
+    key: KeyRef,
+}
+
+impl Model for ProtectedHeader {
+    ghost Value = { specs.Jws.Header };
+    ghost ProtectedHeader = { λ nonce url key. (nonce, url, key) };
+}
+
+impl ProtectedHeader {
+    pub fn nonce(&self) -> &[u8]
+        ensures { result.now ≡ self.now.0 }
+    {
+        self.nonce.as_slice()
+    }
+
+    pub fn url(&self) -> &[u8]
+        ensures { result.now ≡ self.now.1 }
+    {
+        self.url.as_slice()
+    }
+
+    pub fn key(&self) -> &KeyRef
+        ensures { result.now ≡ self.now.2 }
+    {
+        &self.key
+    }
+}
+
+/// What `check` accepted: the header, the payload's bytes, the received `protected` and
+/// `payload` strings, and the signature's bytes.
+#[derive(Drop)]
+pub struct Checked {
+    header: ProtectedHeader,
+    payload: Vec<u8>,
+    protected: Vec<u8>,
+    payload_text: Vec<u8>,
+    signature: Vec<u8>,
+}
+
+impl Model for Checked {
+    ghost Value = { specs.Jws.Checked };
+    ghost Checked = { λ header payload protected payload_text signature. (header, payload, protected, payload_text, signature) };
+}
+
+/// A verified JWS (INTERFACES.md `JwsVerified`): its header, its payload's bytes, and the index
+/// of the `ok` Verify entry in the operation's log. That they are the body's, and that the entry
+/// is the call's own, is `verify_jws`'s postcondition.
+#[derive(Drop)]
+pub struct JwsVerified {
+    header: ProtectedHeader,
+    payload: Vec<u8>,
+    entry: usize,
+}
+
+impl Model for JwsVerified {
+    ghost Value = { specs.Jws.Header × List ℕ × ℕ };
+    ghost JwsVerified = { λ header payload entry. (header, payload, entry) };
+}
+
+impl JwsVerified {
+    pub fn header(&self) -> &ProtectedHeader
+        ensures { result.now ≡ self.now.0 }
+    {
+        &self.header
+    }
+
+    pub fn payload(&self) -> &[u8]
+        ensures { result.now ≡ self.now.1 }
+    {
+        self.payload.as_slice()
+    }
+
+    pub fn entry(&self) -> usize
+        ensures { result ≡ self.now.2 }
+    {
+        self.entry
+    }
+}
+
+/// The accounts and the route, as F supplies them (PLAN.md §5.3). F's obligation: `accounts` is
+/// the current map from account URL (the `kid`) to its key, and `expects` is true exactly on
+/// newAccount.
+pub trait KeyLookup {
+    ghost accounts: { Self → List ℕ → Option (List ℕ) };
+    ghost expects: { Self → Bool };
+
+    /// The key of the account whose URL is `kid`.
+    fn account_key(&self, kid: &[u8]) -> Option<Public65>
+        ensures { result ≡ accounts self.now kid.now };
+
+    /// Whether the route expects a `jwk` (newAccount) rather than a `kid`.
+    fn expects_jwk(&self) -> bool
+        ensures { result ≡ expects self.now };
+}
+
+// ---- Members
+
+/// The string of the member named `name`, if it is one.
+#[total]
+fn text_member(fields: &[(Vec<u8>, Val)], name: &[u8]) -> Option<Vec<u8>>
+    ensures { result ≡ jws.text_val (obj.lookup name.now fields.now) }
+{
+    match lookup(fields, name) {
+        None => None,
+        Some(i) => match &fields[i].1 {
+            Val::VText(s) => Some(copy(s.as_slice())),
+            Val::VFlat(_) => None,
+            Val::VOther => None,
+        },
+    }
+}
+
+/// Whether there is a member named `name`.
+#[total]
+fn has_member(fields: &[(Vec<u8>, Val)], name: &[u8]) -> bool
+    ensures { result ≡ jws.present (obj.lookup name.now fields.now) }
+{
+    match lookup(fields, name) {
+        None => false,
+        Some(i) => {
+            let _ = &fields[i];
+            true
+        }
+    }
+}
+
+/// Whether the pair named `name` is present and is the string `value`.
+#[total]
+fn pair_is(kvs: &[(Vec<u8>, Vec<u8>)], name: &[u8], value: &[u8]) -> bool
+    ensures { result ≡ jws.opt_same (obj.lookup_text name.now kvs.now) value.now }
+{
+    match lookup_text(kvs, name) {
+        None => false,
+        Some(i) => same(kvs[i].1.as_slice(), value),
+    }
+}
+
+// ---- R4
+
+#[total]
+fn read_header(p: Vec<u8>, efs: Vec<(Vec<u8>, Val)>) -> Option<(Vec<u8>, Vec<(Vec<u8>, Val)>, Vec<(Vec<u8>, Val)>)>
+    ensures { result ≡ jws.read_header p efs }
+{
+    let hb = match decode_url(p.as_slice()) {
+        None => return None,
+        Some(hb) => hb,
+    };
+    if hb.len() > 4096 {
+        return None;
+    }
+    let hevs = match parse(hb.as_slice()) {
+        None => return None,
+        Some(hevs) => hevs,
+    };
+    match object(hevs.as_slice()) {
+        None => None,
+        Some(hfs) => Some((p, efs, hfs)),
+    }
+}
+
+/// R4: the `protected` string, the envelope's members and the header's members.
+#[total]
+fn read_protected(body: &[u8]) -> Option<(Vec<u8>, Vec<(Vec<u8>, Val)>, Vec<(Vec<u8>, Val)>)>
+    ensures { result ≡ jws.read_protected body.now }
+{
+    if body.len() > 32768 {
+        return None;
+    }
+    let evs = match parse(body) {
+        None => return None,
+        Some(evs) => evs,
+    };
+    let efs = match object(evs.as_slice()) {
+        None => return None,
+        Some(efs) => efs,
+    };
+    let p = match text_member(efs.as_slice(), b"protected") {
+        None => return None,
+        Some(p) => p,
+    };
+    read_header(p, efs)
+}
+
+// ---- R6, R7
+
+#[total]
+fn alg_ok(hfs: &[(Vec<u8>, Val)]) -> bool
+    ensures { result ≡ jws.alg_ok hfs.now }
+{
+    match text_member(hfs, b"alg") {
+        None => false,
+        Some(a) => same(a.as_slice(), b"ML-DSA-65"),
+    }
+}
+
+#[total]
+fn pub_key(t: &[u8]) -> Option<Vec<u8>>
+    ensures { result ≡ jws.pub_key t.now }
+    ensures len { (k : List ℕ) → result ≡ Some k → length k ≡ 1952 }
+{
+    match decode_url(t) {
+        None => None,
+        Some(k) => {
+            if k.len() == 1952 {
+                Some(k)
+            } else {
+                None
+            }
+        }
+    }
+}
+
+#[total]
+fn akp(kvs: &[(Vec<u8>, Vec<u8>)]) -> Option<Vec<u8>>
+    ensures { result ≡ jws.akp kvs.now }
+    ensures len { (k : List ℕ) → result ≡ Some k → length k ≡ 1952 }
+{
+    if kvs.len() != 3 {
+        return None;
+    }
+    let kty = pair_is(kvs, b"kty", b"AKP");
+    let alg = pair_is(kvs, b"alg", b"ML-DSA-65");
+    if !(kty && alg) {
+        return None;
+    }
+    match lookup_text(kvs, b"pub") {
+        None => None,
+        Some(i) => pub_key(kvs[i].1.as_slice()),
+    }
+}
+
+#[total]
+fn flat_key(v: &Val) -> Option<Vec<u8>>
+    ensures { result ≡ jws.flat_key v.now }
+    ensures len { (k : List ℕ) → result ≡ Some k → length k ≡ 1952 }
+{
+    match v {
+        Val::VText(_) => None,
+        Val::VFlat(kvs) => akp(kvs.as_slice()),
+        Val::VOther => None,
+    }
+}
+
+#[total]
+fn jwk_ok(hfs: &[(Vec<u8>, Val)]) -> bool
+    ensures { result ≡ jws.jwk_ok hfs.now }
+{
+    match lookup(hfs, b"jwk") {
+        None => true,
+        Some(i) => match flat_key(&hfs[i].1) {
+            None => false,
+            Some(_) => true,
+        },
+    }
+}
+
+// ---- R8
+
+#[total]
+fn key_ref(hfs: &[(Vec<u8>, Val)]) -> Option<KeyRef>
+    ensures { result ≡ jws.key_ref hfs.now }
+{
+    match lookup(hfs, b"jwk") {
+        Some(i) => {
+            let v = &hfs[i].1;
+            if has_member(hfs, b"kid") {
+                return None;
+            }
+            match flat_key(v) {
+                None => None,
+                Some(k) => Some(KeyRef::Jwk(public65(k.as_slice()))),
+            }
+        }
+        None => match text_member(hfs, b"kid") {
+            None => None,
+            Some(k) => Some(KeyRef::Kid(k)),
+        },
+    }
+}
+
+#[total]
+fn header_of(hfs: &[(Vec<u8>, Val)]) -> Option<ProtectedHeader>
+    ensures { result ≡ jws.header_of hfs.now }
+{
+    if hfs.len() != 4 {
+        return None;
+    }
+    let nonce = match text_member(hfs, b"nonce") {
+        None => return None,
+        Some(n) => n,
+    };
+    let url = match text_member(hfs, b"url") {
+        None => return None,
+        Some(u) => u,
+    };
+    if url.len() > 256 {
+        return None;
+    }
+    match key_ref(hfs) {
+        None => None,
+        Some(key) => Some(ProtectedHeader { nonce, url, key }),
+    }
+}
+
+#[total]
+fn body_of(efs: &[(Vec<u8>, Val)]) -> Option<(Vec<u8>, Vec<u8>, Vec<u8>)>
+    ensures { result ≡ jws.body_of efs.now }
+{
+    if efs.len() != 3 {
+        return None;
+    }
+    let q = match text_member(efs, b"payload") {
+        None => return None,
+        Some(q) => q,
+    };
+    let s = match text_member(efs, b"signature") {
+        None => return None,
+        Some(s) => s,
+    };
+    let pl = match decode_url(q.as_slice()) {
+        None => return None,
+        Some(pl) => pl,
+    };
+    if pl.len() > 12288 {
+        return None;
+    }
+    let sg = match decode_url(s.as_slice()) {
+        None => return None,
+        Some(sg) => sg,
+    };
+    if sg.len() != 3309 {
+        return None;
+    }
+    Some((q, pl, sg))
+}
+
+#[total]
+fn shape(r: (Vec<u8>, Vec<(Vec<u8>, Val)>, Vec<(Vec<u8>, Val)>)) -> Result<Checked, Refusal>
+    ensures { result ≡ jws.shape r }
+{
+    let (p, efs, hfs) = r;
+    let header = match header_of(hfs.as_slice()) {
+        None => return Err(Refusal::Malformed),
+        Some(h) => h,
+    };
+    let (q, pl, sg) = match body_of(efs.as_slice()) {
+        None => return Err(Refusal::Malformed),
+        Some(b) => b,
+    };
+    Ok(Checked { header, payload: pl, protected: p, payload_text: q, signature: sg })
+}
+
+// ---- The public functions
+
+/// R4–R8 (`specs.jws.check`): what the body carries, or the first refusal.
+#[total]
+pub fn check(body: &[u8]) -> Result<Checked, Refusal>
+    ensures { result ≡ jws.check body.now }
+{
+    let r = match read_protected(body) {
+        None => return Err(Refusal::Unreadable),
+        Some(r) => r,
+    };
+    if !alg_ok(r.2.as_slice()) {
+        return Err(Refusal::BadSignatureAlgorithm);
+    }
+    if !jwk_ok(r.2.as_slice()) {
+        return Err(Refusal::BadPublicKey);
+    }
+    shape(r)
+}
+
+/// The protected header's nonce (F's rows 4–5), from the same R4 step as `check`.
+#[total]
+pub fn protected_nonce(body: &[u8]) -> ProtectedNonce
+    ensures { result ≡ jws.protected_nonce body.now }
+{
+    match read_protected(body) {
+        None => ProtectedNonce::Unparseable,
+        Some(r) => match lookup(r.2.as_slice(), b"nonce") {
+            None => ProtectedNonce::Missing,
+            Some(i) => match &r.2[i].1 {
+                Val::VText(s) => ProtectedNonce::Nonce(copy(s.as_slice())),
+                Val::VFlat(_) => ProtectedNonce::NotText,
+                Val::VOther => ProtectedNonce::NotText,
+            },
+        },
+    }
+}
+
+/// The 3,309 bytes `s` as a signature.
+#[total]
+fn sig65(s: &[u8]) -> Sig65
+    requires { length s.now ≡ 3309 }
+    ensures { result ≡ s.now }
+{
+    let mut a = [0u8; 3309];
+    a.copy_from_slice(s);
+    Sig65::from_bytes(a)
+}
+
+/// The 1,952 bytes `k` as a public key.
+#[total]
+fn public65(k: &[u8]) -> Public65
+    requires { length k.now ≡ 1952 }
+    ensures { result ≡ k.now }
+{
+    let mut a = [0u8; 1952];
+    a.copy_from_slice(k);
+    Public65::from_bytes(a)
+}
+
+/// R9 and R10: the key that the accepted header selects at `expected_url`, for the route and
+/// accounts of `keys` (`specs.jws.resolve`).
+fn resolve<K: KeyLookup>(c: &Checked, expected_url: &[u8], keys: &K) -> Result<Public65, Refusal>
+    ensures { result ≡ jws.resolve c.now expected_url.now (K-KeyLookup.accounts keys.now) (K-KeyLookup.expects keys.now) }
+{
+    if !same(c.header.url.as_slice(), expected_url) {
+        return Err(Refusal::WrongUrl);
+    }
+    match &c.header.key {
+        KeyRef::Jwk(k) => {
+            if keys.expects_jwk() {
+                Ok(Public65::from_bytes(k.to_bytes()))
+            } else {
+                Err(Refusal::WrongKeyForm)
+            }
+        }
+        KeyRef::Kid(i) => {
+            if keys.expects_jwk() {
+                Err(Refusal::WrongKeyForm)
+            } else {
+                match keys.account_key(i.as_slice()) {
+                    None => Err(Refusal::AccountDoesNotExist),
+                    Some(k) => Ok(k),
+                }
+            }
+        }
+    }
+}
+
+/// Verifies a flattened JWS `body` for the route of `keys` at `expected_url` (INTERFACES.md
+/// "C's result"), in ACME.md's refusal order, with the signature checked by the I1 wrapper over
+/// the received `protected` ‖ "." ‖ `payload` strings and the selected key.
+///
+/// Two-sided, for calls that return (the I1 wrapper is `#[partial]`): every refusal before the
+/// signature is the twin's first failing row, with the log unchanged; `LogFull` exactly when the
+/// verdict passed and the log was already full, unchanged; otherwise the log gains exactly one
+/// Verify/Jws entry over (the selected key, `signing_input body`, `sig body`), and the result is
+/// `Ok` when its verdict is true (`entry` is its index) and `BadSignature` when it is false.
+#[partial]
+pub fn verify_jws<K: KeyLookup>(log: &mut CryptoLog, body: &[u8], expected_url: &[u8], keys: &K) -> Result<JwsVerified, JwsError>
+    ensures id { log.new.id ≡ log.old.id }
+    ensures refused {
+        (r : types.Refusal) → result ≡ Err (types.Refused r)
+        → (jws.verdict body.now expected_url.now (K-KeyLookup.accounts keys.now) (K-KeyLookup.expects keys.now) ≡ Err r)
+          × (log.new.entries ≡ log.old.entries)
+    }
+    ensures full {
+        result ≡ Err types.LogFull
+        → (jws.Passed (jws.verdict body.now expected_url.now (K-KeyLookup.accounts keys.now) (K-KeyLookup.expects keys.now)))
+          × (st.LOG_LIMIT ≤ length log.old.entries) × (log.new.entries ≡ log.old.entries)
+    }
+    ensures bad {
+        result ≡ Err types.BadSignature
+        → (k : List ℕ) × (c : specs.Jws.Checked)
+          × (jws.verdict body.now expected_url.now (K-KeyLookup.accounts keys.now) (K-KeyLookup.expects keys.now) ≡ Ok (c, k))
+          × (log.new.entries ≡ log.old.entries ++ [ jws.jws_entry k (jws.signing_input body.now) (jws.sig body.now) false ])
+    }
+    ensures ok {
+        (j : specs.Jws.Header × List ℕ × ℕ) → result ≡ Ok j
+        → (k : List ℕ) × (c : specs.Jws.Checked)
+          × (jws.verdict body.now expected_url.now (K-KeyLookup.accounts keys.now) (K-KeyLookup.expects keys.now) ≡ Ok (c, k))
+          × (jws.decode body.now ≡ Some (j.0, j.1))
+          × (j.0.1 ≡ expected_url.now)
+          × (j.2 ≡ length log.old.entries)
+          × (log.new.entries ≡ log.old.entries ++ [ jws.jws_entry k (jws.signing_input body.now) (jws.sig body.now) true ])
+    }
+{
+    let c = match check(body) {
+        Err(r) => return Err(JwsError::Refused(r)),
+        Ok(c) => c,
+    };
+    let pk = match resolve(&c, expected_url, keys) {
+        Err(r) => return Err(JwsError::Refused(r)),
+        Ok(pk) => pk,
+    };
+    if log.len() >= LOG_LIMIT {
+        return Err(JwsError::LogFull);
+    }
+    let entry = log.len();
+    let signature = sig65(c.signature.as_slice());
+    let ok = sig::verify_jws(log, &pk, c.protected.as_slice(), c.payload_text.as_slice(), &signature);
+    if !ok {
+        return Err(JwsError::BadSignature);
+    }
+    let Checked { header, payload, protected, payload_text, signature: _ } = c;
+    let _ = (protected, payload_text);
+    Ok(JwsVerified { header, payload, entry })
+}

@@ -1,0 +1,26 @@
+-- Facts about the twin that the contracts use: an equal comparison by `same` is equality, and
+-- an accepted resolution was at the header's url.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, Ok, Option, [], eqb, false, true, ℕ, ◌&&◌, ◌∷◌, ◌≡◌, refl
+from Rattle.jose_json.specs.Rfc8259 use same
+from Rattle.jose_jws.specs.Jws use Checked, resolve
+
+pub same-true : (a b : List ℕ) → same a b ≡ true → a ≡ b
+same-true [] [] h = refl
+same-true [] (y ∷ ys) h = grind
+same-true (x ∷ xs) [] h = grind
+same-true (x ∷ xs) (y ∷ ys) h =
+  let both : (eqb x y ≡ true) × (same xs ys ≡ true) = grind in
+  let tail : xs ≡ ys = same-true xs ys both.1 in
+  grind (tail)
+
+-- An accepted resolution was at the header's own url.
+pub resolve-url : (c : Checked) (u : List ℕ) (a : List ℕ → Option (List ℕ)) (x : Bool) (k : List ℕ)
+  → resolve c u a x ≡ Ok k → c.0.1 ≡ u
+resolve-url c u a x k h = go (same c.0.1 u) refl
+  where
+    go : (b : Bool) → same c.0.1 u ≡ b → c.0.1 ≡ u
+    go true e = same-true c.0.1 u e
+    go false e = grind (h, e)

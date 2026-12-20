@@ -1,0 +1,23 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from native.List use elements, lengths
+from std.List use append-nil, append_assoc
+from Rattle.jose_jws.specs.Lemmas.Facts use resolve-url, same-true
+from Rattle.jose_jws.specs.Jws use check, resolve
+from RattleGenerated.Prelude use Ok, Some, ◌≡◌, ◌++◌
+from Rattle.jose_jws.crate.needs use verify_jws-returns-clause-ok-goal
+from Rattle.rattle_http_shared.contracts use keys-Public65-read-Hidden, sig-CryptoLog-read-Hidden
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc, lengths, same-true)
+
+pub verify_jws-returns-clause-ok {𝓁} : ⦃the-keys-Public65-read : keys-Public65-read-Hidden {𝓁}⦄ ⦃the-sig-CryptoLog-read : sig-CryptoLog-read-Hidden {𝓁}⦄ → verify_jws-returns-clause-ok-goal {𝓁}
+verify_jws-returns-clause-ok g known j eq =
+  let c = known.in-Ok.field-0 in
+  let k = known.in-Ok-resolve.field-0 in
+  let chk : check known.args.body.now ≡ Ok c = grind (known.check.ensures.value, known.in-Ok.is) in
+  let res : resolve c known.args.expected_url.now (g.K-KeyLookup.accounts known.args.keys.now) (g.K-KeyLookup.expects known.args.keys.now) ≡ Ok k
+    = grind (known.resolve.ensures.value, known.in-Ok-resolve.is, known.fields_of-c.is) in
+  (k, c, grind (chk, res), grind (chk, eq, known.fields_of-c.is), grind only (resolve-url c known.args.expected_url.now (g.K-KeyLookup.accounts known.args.keys.now) (g.K-KeyLookup.expects known.args.keys.now) k res, eq, known.fields_of-c.is),
+   grind (eq, known.len-entry.ensures), grind (chk, known.verify_jws-ok.ensures, known.if-not-ok.is, known.sig65-signature.ensures.value, known.fields_of-c.is, known.len-entry.ensures))
