@@ -53,5 +53,12 @@ in INTERFACES "C's result", ACME.md rows 4 and 10, and deviation D-J1 in PROFILE
 
 ## Output bases
 
-`~/.cache/bazel/_bazel_ubuntu/27dc6063…` (rattle-jose) and the `rattle-sha2-sha256` worktree's.
-Expunge with `tools/b clean --expunge` in each when the work is merged or abandoned.
+None is live: the orchestrator expunged rattle-jose's and the `sha256` worktree's after verifying,
+and every disposable copy used for planted bugs was expunged and removed when its campaign ended.
+
+## Planted bugs
+
+Every mutation script (`tests/mutations_*.py`, and rattle-sha2's `tests/mutations256.py`) writes only
+to a disposable copy named on its command line and refuses the shared checkout. `tests/replant.py`
+(and `tests/replant256.py` in rattle-sha2) re-measure a list of bugs in such a copy; the final
+re-measurement of 20 December is in docs/PROOFS.md ("Re-measurement in a disposable copy").

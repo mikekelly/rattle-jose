@@ -103,3 +103,19 @@ guarantees preserved, no regression or weakened contract after `6edd051`; one bl
 The driver is unchanged by these commits (josecli `abaf3354…`, rebuilt at `ff76859`); the suites'
 results stand. Both output bases are left for the orchestrator.
 
+## Final programme review (CR-9): C's findings 3, 4, 11 and 14
+
+**What was reviewed.** The programme's final library review (Astra 6.3 high,
+`/home/ubuntu/code/rattle/logs/astra-final-libraries/verdict.md`); C's findings are 3, 4, 11 and
+14, ruled on by the orchestrator as CR-9.
+
+| # | Finding | Disposition |
+|---|---|---|
+| 3 (blocking) | The early plant campaigns edited the shared checkouts in place | **Fixed.** Every mutation script in rattle-jose (`bb21037`) and rattle-sha2 `sha256` (`bf19bfa`) writes only to a disposable copy and refuses the shared checkout. All 42 affected jose plants (`dd30bef`, by `tests/replant.py` at `30a5978`) and all 8 SHA-256 plants (rattle-sha2 `917a2f2`, by `tests/replant256.py` at `1c948a0`) were re-measured in disposable worktrees: every one fails the proof build; the test outcomes are recorded. The in-place campaigns are kept, marked historical. |
+| 4 (blocking) | RFC 9964 extracts lacked their BSD notice | **Fixed** (`922da2c`): `testdata/rfc9964/LICENSE.md` carries the IETF Trust copyright, the Revised BSD License and its disclaimer, and identifies the three extracts and the 19 KATs of `jws/lemmas/Kats.antt` derived from them; NOTICE and `testdata/SOURCES.md` link it. |
+| 11 | README PEM row drops the byte premise | **Fixed** (`922da2c`): "for lists of byte strings `ds`", and `decode_chain-bytes` named. |
+| 14 | Hard-coded tool paths; one differential seed; stale status | **Fixed**: `tools/b` uses the sibling `../rattle-http/tools/slice-lock` in both repositories (`2d831a0`, `bf19bfa`); rattle-sha2's README gives both differential seeds and reads as the main README for SHA-384/512, HMAC and SHA-256 (`917a2f2`); HANDOFF's output-base and plant text updated. |
+
+No code in either build closure changed in this round: josecli stays `b695545c…` (`fa628ed`) and
+sha2cli `80a9a930…` (`cd39a31`).
+
