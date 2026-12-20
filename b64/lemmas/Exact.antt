@@ -279,3 +279,74 @@ encode_std-length [] = refl
 encode_std-length (a ∷ []) = refl
 encode_std-length (a ∷ (b ∷ [])) = refl
 encode_std-length (a ∷ (b ∷ (c ∷ rest))) = grind (encode_std-length rest)
+
+-- ── Only alphabet characters ────────────────────────────────────────────────────────────────
+
+-- Every character of s is in the alphabet (`url` true: Table 2; false: Table 1), or is `=`
+-- where `pad` allows it.
+pub InAlphabet : Bool → Bool → List ℕ → Type 0
+InAlphabet u p [] = ⊤
+InAlphabet u p (c ∷ r) = (((v : ℕ) × (val u c ≡ Some v)) ⊎ ((p ≡ true) × (c ≡ PAD))) × InAlphabet u p r
+
+alpha-append : (u p : Bool) (a b : List ℕ) → InAlphabet u p a → InAlphabet u p b → InAlphabet u p (a ++ b)
+unfolding InAlphabet
+alpha-append u p [] b ha hb = hb
+alpha-append u p (c ∷ r) b ha hb = (ha.0, alpha-append u p r b ha.1 hb)
+
+alpha-sym : (u p : Bool) (v : ℕ) (r : List ℕ) → v < 64 → InAlphabet u p r → InAlphabet u p (sym u v ∷ r)
+unfolding InAlphabet
+alpha-sym u p v r lt h = (inl (v, val-sym u v lt), h)
+
+alpha-pad : (u : Bool) (r : List ℕ) → InAlphabet u true r → InAlphabet u true (PAD ∷ r)
+unfolding InAlphabet
+alpha-pad u r h = (inr (refl, refl), h)
+
+alpha-nil : (u p : Bool) → InAlphabet u p []
+unfolding InAlphabet
+alpha-nil u p = tt
+
+-- The unpadded encoding of a byte string is in the URL alphabet, with no `=`.
+pub encode_url-alphabet : (x : List ℕ) → Bytes x → InAlphabet true false (encode_url x)
+encode_url-alphabet [] h = alpha-nil true false
+encode_url-alphabet (a ∷ []) h =
+    let ha : a < 256 = h 0 a refl in
+    alpha-sym true false (a / 4) _ (omega ha) (alpha-sym true false (a % 4 * 16) [] (omega ha) (alpha-nil true false))
+encode_url-alphabet (a ∷ (b ∷ [])) h =
+    let ha : a < 256 = h 0 a refl in
+    let hb : b < 256 = h 1 b refl in
+    alpha-sym true false (a / 4) _ (omega ha)
+      (alpha-sym true false (a % 4 * 16 + b / 16) _ (omega (ha, hb))
+        (alpha-sym true false (b % 16 * 4) [] (omega hb) (alpha-nil true false)))
+encode_url-alphabet (a ∷ (b ∷ (c ∷ rest))) h =
+    let ha : a < 256 = h 0 a refl in
+    let hb : b < 256 = h 1 b refl in
+    let hc : c < 256 = h 2 c refl in
+    alpha-sym true false (a / 4) _ (omega ha)
+      (alpha-sym true false (a % 4 * 16 + b / 16) _ (omega (ha, hb))
+        (alpha-sym true false (b % 16 * 4 + c / 64) _ (omega (hb, hc))
+          (alpha-sym true false (c % 64) (encode_url rest) (omega hc)
+            (encode_url-alphabet rest (λ i v e. h (suc (suc (suc i))) v e)))))
+
+-- The padded encoding of a byte string is in the standard alphabet, and `=`.
+pub encode_std-alphabet : (x : List ℕ) → Bytes x → InAlphabet false true (encode_std x)
+encode_std-alphabet [] h = alpha-nil false true
+encode_std-alphabet (a ∷ []) h =
+    let ha : a < 256 = h 0 a refl in
+    alpha-sym false true (a / 4) _ (omega ha)
+      (alpha-sym false true (a % 4 * 16) _ (omega ha)
+        (alpha-pad false _ (alpha-pad false [] (alpha-nil false true))))
+encode_std-alphabet (a ∷ (b ∷ [])) h =
+    let ha : a < 256 = h 0 a refl in
+    let hb : b < 256 = h 1 b refl in
+    alpha-sym false true (a / 4) _ (omega ha)
+      (alpha-sym false true (a % 4 * 16 + b / 16) _ (omega (ha, hb))
+        (alpha-sym false true (b % 16 * 4) _ (omega hb) (alpha-pad false [] (alpha-nil false true))))
+encode_std-alphabet (a ∷ (b ∷ (c ∷ rest))) h =
+    let ha : a < 256 = h 0 a refl in
+    let hb : b < 256 = h 1 b refl in
+    let hc : c < 256 = h 2 c refl in
+    alpha-sym false true (a / 4) _ (omega ha)
+      (alpha-sym false true (a % 4 * 16 + b / 16) _ (omega (ha, hb))
+        (alpha-sym false true (b % 16 * 4 + c / 64) _ (omega (hb, hc))
+          (alpha-sym false true (c % 64) (encode_std rest) (omega hc)
+            (encode_std-alphabet rest (λ i v e. h (suc (suc (suc i))) v e)))))

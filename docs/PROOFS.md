@@ -54,6 +54,7 @@ module and no `proved = False`.
 | Exactness, url form | `decode_url-exact : (s x : List ℕ) → Bytes x → (decode_url s ≡ Some x) ↔ (encode_url x ≡ s)` (`b64/lemmas/Exact.antt`) | **Proved** |
 | Exactness, standard form | `decode_std-exact : (s x : List ℕ) → Bytes x → (decode_std s ≡ Some x) ↔ (encode_std x ≡ s)` | **Proved** |
 | Lengths | `encode_url-length : length (encode_url x) ≡ url_length (length x)`, `encode_std-length` likewise | **Proved** |
+| Only alphabet characters | `encode_url-alphabet : Bytes x → InAlphabet true false (encode_url x)` (every character is in Table 2, no `=`); `encode_std-alphabet : Bytes x → InAlphabet false true (encode_std x)` (Table 1 or `=`) | **Proved** |
 | Twin KATs | 82 theorems by `refl` (`b64/lemmas/Kats.antt`) | **Proved** |
 
 Each direction of exactness is also a theorem of its own: `decode_url-encode_url : Bytes x →
