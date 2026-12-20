@@ -1,0 +1,21 @@
+rattle-jose
+Copyright (c) 2026 Mike Kelly. MIT License: LICENSE
+
+It builds on rattle-sha2 (SHA-256, from its local `sha256` branch), rattle-mldsa and rattle-sha3
+(through rattle-http's shared crate), and on rattle-http/shared (local); their own NOTICE files
+list their sources and licences. It includes material from the following projects, under their
+own licences.
+
+Rattle
+  https://github.com/anthropics/rattle, commit 3237c1496bb7566637d2bacf51c67d8c984d4e56
+  Copyright 2026 Anthropic PBC. Apache License 2.0: third_party/rattle/LICENSE.txt, with
+  Rattle's NOTICE in third_party/rattle/NOTICE.txt
+  - MODULE.bazel repeats, modified, the Rust toolchain settings of rattle/MODULE.bazel.
+  - .bazelrc repeats some settings of rattle/.bazelrc.
+
+Ported files are listed one by one in SOURCES.md and docs/PORTING.md.
+
+Standards
+  The twins and docs cite RFC 4648, RFC 7468, RFC 8259, RFC 3629, RFC 7515, RFC 7517, RFC 7638,
+  RFC 9964 and RFC 8555 (Copyright (c) IETF Trust and the persons identified as the document
+  authors), paraphrasing them with short quotations.
