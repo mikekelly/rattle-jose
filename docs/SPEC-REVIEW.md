@@ -130,3 +130,19 @@ Evidence beyond the reading:
   message, non-canonical, unpadded and url-alphabet base64).
 - `tests/pem.py`: random DERs of 1–8,192 bytes against `base64` + `textwrap`, chains, OpenSSL
   3.5.5 certificates both ways, and 38 refusals.
+
+## Thumbprint
+
+`thumb/specs/Thumb.antt` was written from RFC 7638 §3.1–3.3, RFC 9964 §6 and RFC 8555 §8.1.
+
+| Twin | Standard | Reading |
+|---|---|---|
+| `PREFIX`, `SUFFIX` | RFC 7638 §3.2 (required members only, no whitespace, UTF-8), §3.3 (lexicographic order of the member names); RFC 9964 §6 (AKP: `kty`, `alg`, `pub`, in the order `alg`, `kty`, `pub`) | `{"alg":"ML-DSA-65","kty":"AKP","pub":"` and `"}`, checked byte by byte. The values need no escaping (RFC 7638 §3.3's rule about JSON string escapes does not arise). |
+| `thumbprint_input pk` | the same | `PREFIX ++ encode_url pk ++ SUFFIX`: `pub` is the unpadded base64url of the raw public key (RFC 9964 §3, "pub"). |
+| `thumbprint pk` | RFC 7638 §3.1, step 2: SHA-256 of the input | rattle-sha2's SHA-256 twin. |
+| `key_authorization token pk` | RFC 8555 §8.1: `token || '.' || base64url(Thumbprint(accountKey))` | |
+
+Evidence: 4 KATs on the input's shape; `tests/thumbprint.py` recomputes RFC 9964 Appendix A.1's
+three `kid`s with `hashlib` from the exact bytes (independently of the twin and the code) and
+compares the driver's `thumbprint` with the RFC's ML-DSA-65 `kid` and with Python on 66 keys, and
+its `keyauth` with Python; the member-order plant is caught by the KATs and the tests.

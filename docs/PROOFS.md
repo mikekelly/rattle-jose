@@ -116,3 +116,35 @@ one by a test as well.
 | PEM lines of 65 characters (a final line of 65 included) written and accepted | `pem/src/lib.rt` `push_lines` | proof (`push_lines` goal `loop-c-preserved`); `tests/pem.py` (1,346 failures) |
 | PEM: the comparison with the re-encoding skipped (whatever the lenient reader reads is accepted) | `pem/src/lib.rt` `decode_chain` | proof (`decode_chain` goal `returns`); `tests/pem.py` (14 failures) |
 | PEM twin: `accept` without the comparison, the code following it | `pem/specs/Rfc7468.antt` `accept`, `pem/src/lib.rt` | exactness proof (`accept-cond`, `decode-encode`) and KATs (8 refusals, such as `refuse-blank-between`); `tests/pem.py` (14 failures) |
+
+## Thumbprint
+
+`bazel build //thumb:jose_thumb` checks every claim below; no axioms, no `unproved`, no
+`proved = False`. `specs.*` is `thumb/specs/Thumb.antt`; `sha256` is rattle-sha2's twin
+`Rattle.fips180.specs.Sha256.sha256` (worktree `sha256` at `bdeba18`), which its `sha2::sha256`
+is proved to compute.
+
+| Claim | Statement | Status |
+|---|---|---|
+| The thumbprint's input | `pub fn thumbprint_input(pk: &Public65) -> Vec<u8> ensures value { result ≡ specs.thumbprint_input pk.now } ensures size { length result ≡ 2643 }`, where `thumbprint_input pk = {"alg":"ML-DSA-65","kty":"AKP","pub":"` ++ `encode_url pk` ++ `"}` | **Proved** |
+| The thumbprint | `pub fn thumbprint(pk: &Public65, out: &mut [u8; 32]) ensures { out.new ≡ specs.thumbprint pk.now }`, `thumbprint pk = sha256 (thumbprint_input pk)` | **Proved** (given rattle-sha2's `sha256` contract, itself proved in that crate) |
+| The thumbprint as a `kid` | `pub fn thumbprint_b64(pk: &Public65) -> Vec<u8> ensures { result ≡ rfc.encode_url (specs.thumbprint pk.now) }` | **Proved** |
+| The key authorization | `pub fn key_authorization(token: &[u8], pk: &Public65) -> Vec<u8> ensures { result ≡ specs.key_authorization token.now pk.now }`, `key_authorization token pk = token ++ (46 ∷ encode_url (thumbprint pk))`; no `requires` (the SHA-256 input is always 2,643 bytes) | **Proved** |
+| Twin KATs | 4 theorems by `refl` on the input's shape for short stand-in keys (`thumb/lemmas/Kats.antt`); SHA-256 itself is not evaluated in the kernel | **Proved** |
+| RFC 9964 A.1 thumbprints | the three `kid`s recomputed with `hashlib` over the exact input bytes (ML-DSA-44, -65, -87), and the driver's `thumbprint` of the ML-DSA-65 key equal to its `kid` (`tests/thumbprint.py`, 89 checks) | **Tested** |
+| RFC 9964 A.1 JWS | the published ML-DSA-65 JWS verifies through the I1 wrapper on its exact P and Q; seven changes fail (`tests/rfc9964.py`, 11 checks) | **Tested** |
+
+### Planted bugs (thumbprint)
+
+Each was applied in place under the marker `PLANTING.B` (`tests/mutations_thumb.py NAME`),
+checked with `tools/b run //thumb:jose_thumb.dev`, and reverted with `git checkout -- thumb`;
+then built, under the marker, into an untracked copy of the driver with `proved = False`
+(never committed), on which `tests/thumbprint.py` was run.
+
+| Bug | Where | Caught by |
+|---|---|---|
+| member order `kty, alg, pub`, in the twin and consistently in the code | `thumb/specs/Thumb.antt` `PREFIX`, `thumb/src/lib.rt` | KATs (all 4 `kat-input-*`), not the proofs; `tests/thumbprint.py` (77 failures, the RFC 9964 `kid` first) |
+| member order `kty, alg, pub` in the code only | `thumb/src/lib.rt` `thumbprint_input` | proof (`thumbprint_input` goal `returns`); `tests/thumbprint.py` (77) |
+| `pub` encoded with padding (jose_b64's padded encoder) | `thumb/src/lib.rt` `thumbprint_input` | proof (`returns`, `returns-clause-size`); `tests/thumbprint.py` (77) |
+| thumbprint written in the standard alphabet with padding | `thumb/src/lib.rt` `thumbprint_b64` | proof (`thumbprint_b64` goal `returns`); `tests/thumbprint.py` (77) |
+| key authorization without its `.` | `thumb/src/lib.rt` `key_authorization` | proof (`key_authorization` goal `returns`); `tests/thumbprint.py` (10) |

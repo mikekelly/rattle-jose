@@ -32,3 +32,9 @@ RFC 7468 §2, §3 and §5 and rattle-http PROFILE.md ("PEM", D-P1), and the code
 base64 text), `parse` the twin's `parse_f` (with the same fuel, which never runs out on a text
 the encoder wrote), and `decode_chain` the twin's `accept`: re-encode what was read and compare
 byte for byte. `SOURCES.md` has no PEM rows.
+
+## Thumbprint
+
+No donor file is ported to `jose_thumb`: the twin (`thumb/specs/Thumb.antt`) is written from
+RFC 7638, RFC 9964 §6 and RFC 8555 §8.1, and the code from the twin, using `jose_b64` and
+rattle-sha2's `sha256`. The RFC 9964 test data are extracted, not ported (`testdata/SOURCES.md`).
