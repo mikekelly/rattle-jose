@@ -1,0 +1,11 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+# The bounded JSON subset of rattle-http PROFILE.md ("JOSE profile", "Size limits"): the twin
+# (specs/Rfc8259.antt, a total parser from bytes to the event list of a document, written from
+# RFC 8259 and RFC 3629), and `parse`, proved to compute it. lemmas/ holds the twin's known
+# answers.
+rattle_library(
+    name = "jose_json",
+    deps = ["@rattle//library/std"],
+    visibility = ["//visibility:public"],
+)

@@ -1,0 +1,345 @@
+-- The bounded JSON subset of rattle-http PROFILE.md ("JOSE profile", the JSON row of "Size
+-- limits"), written from RFC 8259 §2–§8 and RFC 3629 §3–§4: a total recursive-descent parser
+-- from the bytes of a document to its event list.
+--
+-- A document is `ws value ws` (§2), and nothing else. Values are objects, arrays, strings,
+-- `true`, `false` and `null`; numbers are not part of the subset. The events of a value, in
+-- document order, are
+--
+--   object   BeginObj (Name n, the events of its value)* Close
+--   array    BeginArr (the events of an item)* Close
+--   string   Text s
+--   literal  True, False or Null
+--
+-- where a name `n` and a string `s` are the UTF-8 bytes of the string after unescaping (§7).
+-- Limits: depth at most 4 (a scalar has depth 0, a container one more than its deepest child),
+-- at most 16 members in an object, 16 items in an array, 64 values in the document (containers
+-- count, names do not), and 16,384 bytes in a string or a name after unescaping. Two members of
+-- one object may not have the same name, compared after unescaping (§4: such an object's meaning
+-- is unpredictable, so the profile refuses it).
+--
+-- Each reader below takes the bytes from where it starts and gives what it read and the rest of
+-- the input, or None. The readers of values add their events to the end of a list of the events
+-- read so far (`acc`), so that a document's events come out in order.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, ltb, not, true, ℕ, ◌&&◌,
+    ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌||◌, ◌∷◌
+from Rattle.jose_json.types use BeginArr, BeginObj, Close, Event, False, Name, Null, Text, True
+
+-- ---- Limits (PROFILE.md "Size limits", JSON row)
+
+abbrev pub max_depth : ℕ
+max_depth = 4
+
+abbrev pub max_members : ℕ
+max_members = 16
+
+abbrev pub max_items : ℕ
+max_items = 16
+
+abbrev pub max_values : ℕ
+max_values = 64
+
+abbrev pub max_string : ℕ
+max_string = 16384
+
+-- ---- Bytes
+
+-- `lo ≤ c ≤ hi`
+abbrev pub within : ℕ → ℕ → ℕ → Bool
+within lo hi c = leb lo c && leb c hi
+
+-- §2: insignificant whitespace is space, horizontal tab, line feed and carriage return. A byte
+-- order mark is none of them, so it is refused.
+abbrev pub is_ws : ℕ → Bool
+is_ws c = eqb c 32 || eqb c 9 || eqb c 10 || eqb c 13
+
+abbrev pub skip_ws : List ℕ → List ℕ
+skip_ws [] = []
+skip_ws (c ∷ rest) = cond (is_ws c) (skip_ws rest) (c ∷ rest)
+
+-- ---- Strings (§7)
+
+-- RFC 3629 §3: the UTF-8 encoding of the scalar value `u` (at most U+10FFFF, not a surrogate).
+abbrev pub utf8 : ℕ → List ℕ
+utf8 u =
+  cond (ltb u 128) [ u ]
+    (cond (ltb u 2048) [ 192 + u / 64, 128 + u % 64 ]
+      (cond (ltb u 65536) [ 224 + u / 4096, 128 + u / 64 % 64, 128 + u % 64 ]
+        [ 240 + u / 262144, 128 + u / 4096 % 64, 128 + u / 64 % 64, 128 + u % 64 ]))
+
+-- A hexadecimal digit, in either case (§7, RFC 5234 HEXDIG made case-blind by RFC 8259), and
+-- its value.
+abbrev pub is_hex : ℕ → Bool
+is_hex c = within 48 57 c || within 65 70 c || within 97 102 c
+
+abbrev pub hex_value : ℕ → ℕ
+hex_value c = cond (within 48 57 c) (c - 48) (cond (within 65 70 c) (c - 55) (c - 87))
+
+-- The four hexadecimal digits after `\u`: the UTF-16 code unit that they name, and the rest.
+abbrev pub unit : List ℕ → Option (ℕ × List ℕ)
+unit [] = None
+unit (a ∷ []) = None
+unit (a ∷ b ∷ []) = None
+unit (a ∷ b ∷ c ∷ []) = None
+unit (a ∷ b ∷ c ∷ d ∷ rest) =
+  cond (is_hex a && is_hex b && is_hex c && is_hex d)
+    (Some (hex_value a * 4096 + hex_value b * 256 + hex_value c * 16 + hex_value d, rest))
+    None
+
+-- Surrogates (§7, §8.2): a high surrogate is D800–DBFF (55296–56319), a low one DC00–DFFF
+-- (56320–57343).
+abbrev pub is_high : ℕ → Bool
+is_high u = within 55296 56319 u
+
+abbrev pub is_low : ℕ → Bool
+is_low u = within 56320 57343 u
+
+-- After a high surrogate `h`: `\u` and a low surrogate `l`, which together stand for one scalar
+-- value.
+abbrev pub low_half : ℕ → List ℕ → Option (List ℕ × List ℕ)
+low_half h [] = None
+low_half h (s ∷ []) = None
+low_half h (s ∷ u ∷ rest) =
+  cond (eqb s 92 && eqb u 117)
+    (elim (unit rest) [
+        None ↦ None
+      | Some l ↦ cond (is_low l.0) (Some (utf8 (65536 + (h - 55296) * 1024 + (l.0 - 56320)), l.1)) None
+    ])
+    None
+
+-- After `\u`: one scalar value, as its UTF-8 bytes. A high surrogate has to be followed by its
+-- low half; a low surrogate alone is refused, and so a reversed pair is too.
+abbrev pub after_u : List ℕ → Option (List ℕ × List ℕ)
+after_u xs = elim (unit xs) [
+    None ↦ None
+  | Some h ↦ cond (is_high h.0) (low_half h.0 h.1) (cond (is_low h.0) None (Some (utf8 h.0, h.1)))
+  ]
+
+-- The byte that a two-character escape `\c` stands for: `\" \\ \/ \b \f \n \r \t`.
+abbrev pub short_escape : ℕ → Option ℕ
+short_escape c =
+  cond (eqb c 34) (Some 34)
+    (cond (eqb c 92) (Some 92)
+      (cond (eqb c 47) (Some 47)
+        (cond (eqb c 98) (Some 8)
+          (cond (eqb c 102) (Some 12)
+            (cond (eqb c 110) (Some 10)
+              (cond (eqb c 114) (Some 13)
+                (cond (eqb c 116) (Some 9) None)))))))
+
+-- After a backslash: an escape, as the bytes it stands for, and the rest.
+abbrev pub escape : List ℕ → Option (List ℕ × List ℕ)
+escape [] = None
+escape (c ∷ rest) =
+  cond (eqb c 117) (after_u rest)
+    (elim (short_escape c) [ None ↦ None | Some b ↦ Some ([ b ], rest) ])
+
+-- RFC 3629 §4. The length of the UTF-8 sequence that begins with the byte `a`, or 0 if no
+-- sequence begins with it (C0, C1 and F5–FF begin none: they could only begin an overlong
+-- sequence or one above U+10FFFF).
+abbrev pub width : ℕ → ℕ
+width a =
+  cond (ltb a 128) 1
+    (cond (within 194 223 a) 2
+      (cond (within 224 239 a) 3
+        (cond (within 240 244 a) 4 0)))
+
+-- RFC 3629 §4: the range of the second byte of a sequence that begins with `a`. The narrow
+-- ranges after E0, ED, F0 and F4 rule out overlong forms, surrogates and values above U+10FFFF.
+abbrev pub second_ok : ℕ → ℕ → Bool
+second_ok a b =
+  cond (eqb a 224) (within 160 191 b)
+    (cond (eqb a 237) (within 128 159 b)
+      (cond (eqb a 240) (within 144 191 b)
+        (cond (eqb a 244) (within 128 143 b) (within 128 191 b))))
+
+-- `k` continuation bytes (80–BF), and the rest.
+abbrev pub tails : ℕ → List ℕ → Option (List ℕ × List ℕ)
+tails zero xs = Some ([], xs)
+tails (suc k) [] = None
+tails (suc k) (c ∷ rest) =
+  cond (within 128 191 c)
+    (elim (tails k rest) [ None ↦ None | Some t ↦ Some (c ∷ t.0, t.1) ])
+    None
+
+-- The bytes after a lead byte `a` of 80 or more: a sequence of two to four bytes, as it stands,
+-- and the rest.
+abbrev pub multi : ℕ → List ℕ → Option (List ℕ × List ℕ)
+multi a [] = None
+multi a (b ∷ rest) =
+  cond (leb 2 (width a) && second_ok a b)
+    (elim (tails (width a - 2) rest) [ None ↦ None | Some t ↦ Some (a ∷ b ∷ t.0, t.1) ])
+    None
+
+-- One character of a string, other than its closing quote, that begins with the byte `c`: an
+-- escape, or an unescaped character (%x20-21 / %x23-5B / %x5D-10FFFF, in UTF-8). Bytes below
+-- 20 are refused. It gives the bytes that the character stands for, and the rest.
+abbrev pub char : ℕ → List ℕ → Option (List ℕ × List ℕ)
+char c rest =
+  cond (eqb c 92) (escape rest)
+    (cond (ltb c 32) None
+      (cond (ltb c 128) (Some ([ c ], rest)) (multi c rest)))
+
+-- A string that has read `out` and has to end within `max_string` bytes.
+abbrev pub close : List ℕ → List ℕ → Option (List ℕ × List ℕ)
+close out rest = cond (leb (length out) max_string) (Some (out, rest)) None
+
+-- The rest of a string after its opening quote: its bytes after unescaping, following `out`,
+-- and the input after the closing quote. `n` bounds the number of characters still to read;
+-- each character stands for at least one byte, so with `n = max_string` at the start it never
+-- refuses a string that `close` would accept.
+abbrev pub chars : ℕ → List ℕ → List ℕ → Option (List ℕ × List ℕ)
+chars zero out [] = None
+chars zero out (c ∷ rest) = cond (eqb c 34) (close out rest) None
+chars (suc n) out [] = None
+chars (suc n) out (c ∷ rest) =
+  cond (eqb c 34) (close out rest)
+    (elim (char c rest) [ None ↦ None | Some p ↦ chars n (out ++ p.0) p.1 ])
+
+-- A string after its opening quote.
+abbrev pub string : List ℕ → Option (List ℕ × List ℕ)
+string xs = chars max_string [] xs
+
+-- ---- Values
+
+-- The letters of a literal after its first: the rest.
+abbrev pub word : List ℕ → List ℕ → Option (List ℕ)
+word [] xs = Some xs
+word (w ∷ ws) [] = None
+word (w ∷ ws) (c ∷ rest) = cond (eqb w c) (word ws rest) None
+
+abbrev pub literal : List Event → Event → List ℕ → List ℕ → Option (List Event × List ℕ)
+literal acc e letters xs = elim (word letters xs) [ None ↦ None | Some r ↦ Some (acc ++ [ e ], r) ]
+
+-- A value that is no container, beginning with the byte `c`: a string, `true`, `false` or
+-- `null`.
+abbrev pub scalar : List Event → ℕ → List ℕ → Option (List Event × List ℕ)
+scalar acc c rest =
+  cond (eqb c 34) (elim (string rest) [ None ↦ None | Some s ↦ Some (acc ++ [ Text s.0 ], s.1) ])
+    (cond (eqb c 116) (literal acc True [ 114, 117, 101 ] rest)
+      (cond (eqb c 102) (literal acc False [ 97, 108, 115, 101 ] rest)
+        (cond (eqb c 110) (literal acc Null [ 117, 108, 108 ] rest) None)))
+
+-- The type of a reader of values: from the events so far and the input, the events with the
+-- value's added, and the rest.
+abbrev pub Reader : Type 0
+Reader = List Event → List ℕ → Option (List Event × List ℕ)
+
+-- Whether `a` and `b` are the same bytes.
+abbrev pub same : List ℕ → List ℕ → Bool
+same [] [] = true
+same [] (y ∷ ys) = false
+same (x ∷ xs) [] = false
+same (x ∷ xs) (y ∷ ys) = eqb x y && same xs ys
+
+-- Whether `name` is one of `seen`.
+abbrev pub seen_has : List (List ℕ) → List ℕ → Bool
+seen_has [] name = false
+seen_has (s ∷ seen) name = same s name || seen_has seen name
+
+-- One member of an object, from its opening quote, its value read by `inner` (§4:
+-- `string ws : ws value`); its name must not be one of `seen`. It gives the name, the events
+-- with `Name name` and the value's added, and the rest after the whitespace that follows.
+abbrev pub member : Reader → List (List ℕ) → List Event → List ℕ → Option (List ℕ × List Event × List ℕ)
+member inner seen acc [] = None
+member inner seen acc (q ∷ xs) =
+  cond (eqb q 34)
+    (elim (string xs) [
+        None ↦ None
+      | Some s ↦ cond (seen_has seen s.0) None
+          (elim (skip_ws s.1) [
+              [] ↦ None
+            | c ∷ r ↦ cond (eqb c 58)
+                (elim (inner (acc ++ [ Name s.0 ]) (skip_ws r)) [
+                    None ↦ None
+                  | Some v ↦ Some (s.0, v.0, skip_ws v.1)
+                  ])
+                None
+            ])
+      ])
+    None
+
+-- The members of an object from the first (or the one after a comma) to the closing brace, at
+-- most `k` more of them, with the names `seen` before.
+abbrev pub members : Reader → ℕ → List (List ℕ) → List Event → List ℕ → Option (List Event × List ℕ)
+members inner zero seen acc xs = None
+members inner (suc k) seen acc xs =
+  elim (member inner seen acc xs) [
+      None ↦ None
+    | Some m ↦ elim m.2 [
+          [] ↦ None
+        | c ∷ rest ↦ cond (eqb c 44) (members inner k (m.0 ∷ seen) m.1 (skip_ws rest))
+            (cond (eqb c 125) (Some (m.1 ++ [ Close ], rest)) None)
+        ]
+    ]
+
+-- An object after `{`, its values read by `inner`.
+abbrev pub object : Reader → List Event → List ℕ → Option (List Event × List ℕ)
+object inner acc xs =
+  elim (skip_ws xs) [
+      [] ↦ None
+    | c ∷ rest ↦ cond (eqb c 125) (Some (acc ++ [ BeginObj, Close ], rest))
+        (members inner max_members [] (acc ++ [ BeginObj ]) (c ∷ rest))
+    ]
+
+-- The items of an array from the first (or the one after a comma) to the closing bracket, at
+-- most `k` more of them.
+abbrev pub items : Reader → ℕ → List Event → List ℕ → Option (List Event × List ℕ)
+items inner zero acc xs = None
+items inner (suc k) acc xs =
+  elim (inner acc xs) [
+      None ↦ None
+    | Some v ↦ elim (skip_ws v.1) [
+          [] ↦ None
+        | c ∷ rest ↦ cond (eqb c 44) (items inner k v.0 (skip_ws rest))
+            (cond (eqb c 93) (Some (v.0 ++ [ Close ], rest)) None)
+        ]
+    ]
+
+-- An array after `[`, its items read by `inner`.
+abbrev pub array : Reader → List Event → List ℕ → Option (List Event × List ℕ)
+array inner acc xs =
+  elim (skip_ws xs) [
+      [] ↦ None
+    | c ∷ rest ↦ cond (eqb c 93) (Some (acc ++ [ BeginArr, Close ], rest))
+        (items inner max_items (acc ++ [ BeginArr ]) (c ∷ rest))
+    ]
+
+-- A value of depth at most `d` (§3), from its first byte: the events so far with its events
+-- added, and the rest. A container needs `d ≥ 1`, and its values have depth at most `d - 1`.
+abbrev pub value : ℕ → List Event → List ℕ → Option (List Event × List ℕ)
+value zero acc [] = None
+value zero acc (c ∷ rest) = scalar acc c rest
+value (suc e) acc [] = None
+value (suc e) acc (c ∷ rest) =
+  cond (eqb c 123) (object (value e) acc rest)
+    (cond (eqb c 91) (array (value e) acc rest) (scalar acc c rest))
+
+-- The number of values whose events are in `es`: every event but a name or a close.
+abbrev pub values : List Event → ℕ
+values [] = 0
+values (BeginObj ∷ es) = suc (values es)
+values (BeginArr ∷ es) = suc (values es)
+values (Close ∷ es) = values es
+values (Name n ∷ es) = values es
+values (Text s ∷ es) = suc (values es)
+values (True ∷ es) = suc (values es)
+values (False ∷ es) = suc (values es)
+values (Null ∷ es) = suc (values es)
+
+-- ---- Documents
+
+-- §2: `ws value ws`, of depth at most `max_depth` and with at most `max_values` values, and
+-- nothing after it: its events.
+abbrev pub parse : List ℕ → Option (List Event)
+parse xs =
+  elim (value max_depth [] (skip_ws xs)) [
+      None ↦ None
+    | Some p ↦ elim (skip_ws p.1) [
+          [] ↦ cond (leb (values p.0) max_values) (Some p.0) None
+        | c ∷ rest ↦ None
+        ]
+    ]

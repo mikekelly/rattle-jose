@@ -1,0 +1,40 @@
+//! The bounded JSON subset of rattle-http PROFILE.md ("JOSE profile", "Size limits"): `parse`
+//! reads a document into its event list, proved to compute the twin `specs/Rfc8259.antt`
+//! (RFC 8259 §2–§8 without numbers, RFC 3629 §3–§4), with every limit enforced and duplicate
+//! member names refused after unescaping.
+
+#![targets("x86_64-linux")]
+#![total]
+
+/// One event of a document, in document order. An object is `BeginObj (Name v)* Close` and an
+/// array `BeginArr v* Close`, where `v` is the events of a value. `Name` is a member name and
+/// `Text` a string value, both the UTF-8 bytes after unescaping.
+#[derive(Drop)]
+pub enum Event {
+    BeginObj,
+    BeginArr,
+    Close,
+    Name(Vec<u8>),
+    Text(Vec<u8>),
+    True,
+    False,
+    Null,
+}
+
+/// The deepest nesting: a scalar has depth 0, a container one more than its deepest child.
+pub const MAX_DEPTH: usize = 4;
+/// The most members of one object.
+pub const MAX_MEMBERS: usize = 16;
+/// The most items of one array.
+pub const MAX_ITEMS: usize = 16;
+/// The most values in one document (containers count; member names do not).
+pub const MAX_VALUES: usize = 64;
+/// The longest string or member name, in bytes after unescaping.
+pub const MAX_STRING: usize = 16384;
+
+/// The events of `input` if it is a document of the subset, or `None`.
+pub fn parse(input: &[u8]) -> Option<Vec<Event>>
+    ensures { result ≡ specs.Rfc8259.parse input.now }
+{
+    None
+}

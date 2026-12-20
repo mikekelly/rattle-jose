@@ -1,0 +1,3 @@
+-- The twin of the bounded JSON subset (RFC 8259, RFC 3629), which the contracts of src/ cite.
+pub mod Rfc8259
+pub use Rattle.jose_json.specs.Rfc8259 as Rfc8259
