@@ -1,0 +1,161 @@
+-- RFC 4648 ("The Base16, Base32, and Base64 Data Encodings", October 2006), §4 and §5, as the
+-- JOSE profile uses them (rattle-http PROFILE.md "JOSE profile", "PEM"):
+--
+--   * `encode_url` / `decode_url`: base64url (§5 alphabet, Table 2), no padding (§3.2 allows
+--     omitting it where the specification says so; RFC 7515 §2 does). The decoder is canonical:
+--     every character is in the alphabet (no `=`, no whitespace, no `+` or `/`), the length is
+--     not 1 more than a multiple of 4, and the bits that a final partial group leaves unused
+--     are zero (§3.5).
+--   * `encode_std` / `decode_std`: base64 (§4 alphabet, Table 1), padded with `=` to a multiple
+--     of 4 characters (§3.2, §4). The decoder is canonical: the exact padding, at the end only,
+--     and zero unused bits.
+--
+-- Bytes and characters are numbers (octets, ASCII codes). The encoder reads its input three
+-- bytes at a time (§4: "24-bit groups"), the decoder its input four characters at a time.
+-- `lemmas/Exact.antt` proves that each decoder returns `Some x` exactly for the encoding of x.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, ltb, true, ℕ, ◌%◌, ◌&&◌,
+    ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌∷◌
+from native.List use get_or
+
+-- ── The alphabets (Table 1 and Table 2) ─────────────────────────────────────────────────────
+
+-- The character of a 6-bit value v < 64: `A`–`Z` (65–90) for 0–25, `a`–`z` (97–122) for 26–51,
+-- `0`–`9` (48–57) for 52–61, then 62 and 63: `-` (45) and `_` (95) in the URL alphabet
+-- (`url` true, Table 2), `+` (43) and `/` (47) in the standard one (Table 1).
+abbrev pub sym : Bool → ℕ → ℕ
+sym url v =
+    cond (ltb v 26) (v + 65)
+      (cond (ltb v 52) (v + 71)
+        (cond (ltb v 62) (v - 4)
+          (cond (eqb v 62) (cond url 45 43) (cond url 95 47))))
+
+-- The value of character c in the alphabet, or None if c is not in it. `=` (61), whitespace and
+-- every other character are in neither alphabet.
+abbrev pub val : Bool → ℕ → Option ℕ
+val url c =
+    cond (leb 65 c && leb c 90) (Some (c - 65))
+      (cond (leb 97 c && leb c 122) (Some (c - 71))
+        (cond (leb 48 c && leb c 57) (Some (c + 4))
+          (cond (eqb c (cond url 45 43)) (Some 62)
+            (cond (eqb c (cond url 95 47)) (Some 63) None))))
+
+-- The padding character `=` (§3.2).
+abbrev pub PAD : ℕ
+PAD = 61
+
+-- ── Encoding (§4: each 24-bit group is four 6-bit values, first bits first) ────────────────
+
+-- The four characters of a full group of bytes a b c.
+abbrev pub quad : Bool → ℕ → ℕ → ℕ → List ℕ
+quad url a b c =
+    [ sym url (a / 4), sym url (a % 4 * 16 + b / 16), sym url (b % 16 * 4 + c / 64), sym url (c % 64) ]
+
+-- A final group of one byte a: two characters, the unused 4 bits zero (§4 case (3)).
+abbrev pub one : Bool → ℕ → List ℕ
+one url a = [ sym url (a / 4), sym url (a % 4 * 16) ]
+
+-- A final group of two bytes a b: three characters, the unused 2 bits zero (§4 case (2)).
+abbrev pub two : Bool → ℕ → ℕ → List ℕ
+two url a b = [ sym url (a / 4), sym url (a % 4 * 16 + b / 16), sym url (b % 16 * 4) ]
+
+-- base64url without padding (§5, §3.2).
+abbrev pub encode_url : List ℕ → List ℕ
+encode_url [] = []
+encode_url (a ∷ []) = one true a
+encode_url (a ∷ (b ∷ [])) = two true a b
+encode_url (a ∷ (b ∷ (c ∷ rest))) = quad true a b c ++ encode_url rest
+
+-- base64 with padding (§4): a final group of one byte gets `==`, of two bytes `=`.
+abbrev pub encode_std : List ℕ → List ℕ
+encode_std [] = []
+encode_std (a ∷ []) = one false a ++ [ PAD, PAD ]
+encode_std (a ∷ (b ∷ [])) = two false a b ++ [ PAD ]
+encode_std (a ∷ (b ∷ (c ∷ rest))) = quad false a b c ++ encode_std rest
+
+-- ── Decoding (canonical) ────────────────────────────────────────────────────────────────────
+
+-- Two results joined: both must be there.
+abbrev pub cat : Option (List ℕ) → Option (List ℕ) → Option (List ℕ)
+cat None _ = None
+cat (Some _) None = None
+cat (Some x) (Some y) = Some (x ++ y)
+
+-- The three bytes of four 6-bit values.
+abbrev pub bytes4 : Option ℕ → Option ℕ → Option ℕ → Option ℕ → Option (List ℕ)
+bytes4 None _ _ _ = None
+bytes4 (Some _) None _ _ = None
+bytes4 (Some _) (Some _) None _ = None
+bytes4 (Some _) (Some _) (Some _) None = None
+bytes4 (Some v0) (Some v1) (Some v2) (Some v3) =
+    Some [ v0 * 4 + v1 / 16, v1 % 16 * 16 + v2 / 4, v2 % 4 * 64 + v3 ]
+
+-- The one byte of two 6-bit values, whose last 4 bits are unused and must be zero.
+abbrev pub bytes2 : Option ℕ → Option ℕ → Option (List ℕ)
+bytes2 None _ = None
+bytes2 (Some _) None = None
+bytes2 (Some v0) (Some v1) = cond (eqb (v1 % 16) 0) (Some [ v0 * 4 + v1 / 16 ]) None
+
+-- The two bytes of three 6-bit values, whose last 2 bits are unused and must be zero.
+abbrev pub bytes3 : Option ℕ → Option ℕ → Option ℕ → Option (List ℕ)
+bytes3 None _ _ = None
+bytes3 (Some _) None _ = None
+bytes3 (Some _) (Some _) None = None
+bytes3 (Some v0) (Some v1) (Some v2) =
+    cond (eqb (v2 % 4) 0) (Some [ v0 * 4 + v1 / 16, v1 % 16 * 16 + v2 / 4 ]) None
+
+-- A full group of four characters, a final group of two, and one of three.
+abbrev pub group4 : Bool → ℕ → ℕ → ℕ → ℕ → Option (List ℕ)
+group4 url c0 c1 c2 c3 = bytes4 (val url c0) (val url c1) (val url c2) (val url c3)
+
+abbrev pub group2 : Bool → ℕ → ℕ → Option (List ℕ)
+group2 url c0 c1 = bytes2 (val url c0) (val url c1)
+
+abbrev pub group3 : Bool → ℕ → ℕ → ℕ → Option (List ℕ)
+group3 url c0 c1 c2 = bytes3 (val url c0) (val url c1) (val url c2)
+
+-- base64url without padding, canonical: full groups, then a final group of 0, 2 or 3
+-- characters (never 1: one character holds only 6 bits).
+abbrev pub decode_url : List ℕ → Option (List ℕ)
+decode_url [] = Some []
+decode_url (_ ∷ []) = None
+decode_url (c0 ∷ (c1 ∷ [])) = group2 true c0 c1
+decode_url (c0 ∷ (c1 ∷ (c2 ∷ []))) = group3 true c0 c1 c2
+decode_url (c0 ∷ (c1 ∷ (c2 ∷ (c3 ∷ rest)))) = cat (group4 true c0 c1 c2 c3) (decode_url rest)
+
+-- The last group of padded base64: `xx==` holds one byte, `xxx=` two, `xxxx` three. `=`
+-- is not in the alphabet, so it is refused anywhere else.
+abbrev pub last_std : ℕ → ℕ → ℕ → ℕ → Option (List ℕ)
+last_std c0 c1 c2 c3 =
+    cond (eqb c3 PAD)
+      (cond (eqb c2 PAD) (group2 false c0 c1) (group3 false c0 c1 c2))
+      (group4 false c0 c1 c2 c3)
+
+-- A group of four followed by `rest`: the last group if `rest` is empty, else a full group.
+abbrev pub more_std : ℕ → ℕ → ℕ → ℕ → List ℕ → Option (List ℕ) → Option (List ℕ)
+more_std c0 c1 c2 c3 [] _ = last_std c0 c1 c2 c3
+more_std c0 c1 c2 c3 (_ ∷ _) r = cat (group4 false c0 c1 c2 c3) r
+
+-- base64 with padding, canonical: groups of exactly four characters.
+abbrev pub decode_std : List ℕ → Option (List ℕ)
+decode_std [] = Some []
+decode_std (_ ∷ []) = None
+decode_std (_ ∷ (_ ∷ [])) = None
+decode_std (_ ∷ (_ ∷ (_ ∷ []))) = None
+decode_std (c0 ∷ (c1 ∷ (c2 ∷ (c3 ∷ rest)))) = more_std c0 c1 c2 c3 rest (decode_std rest)
+
+-- ── Byte strings ────────────────────────────────────────────────────────────────────────────
+
+-- Every element of x is an octet (below 256).
+abbrev pub Bytes : List ℕ → Type 0
+Bytes x = (i : ℕ) → get_or x i 0 < 256
+
+-- The length of the unpadded encoding: 4 characters per full group, then 2 or 3.
+abbrev pub url_length : ℕ → ℕ
+url_length n = n / 3 * 4 + cond (eqb (n % 3) 0) 0 (n % 3 + 1)
+
+-- The length of the padded encoding: 4 characters per group, the last one partial or not.
+abbrev pub std_length : ℕ → ℕ
+std_length n = (n + 2) / 3 * 4

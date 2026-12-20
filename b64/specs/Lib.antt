@@ -1,0 +1,8 @@
+-- The base64 twin (RFC 4648 §4, §5): specs/Rfc4648.antt, re-exported here for the contracts.
+-- lemmas/ (as `Lemmas`) holds its exactness theorems and known answers.
+
+pub mod Rfc4648
+pub mod Lemmas
+
+pub from Rattle.jose_b64.specs.Rfc4648 use
+    Bytes, decode_std, decode_url, encode_std, encode_url, std_length, url_length

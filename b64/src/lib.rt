@@ -1,0 +1,228 @@
+//! Canonical base64 (RFC 4648) for rattle-jose: unpadded base64url (§5), the form every JWS
+//! component takes (RFC 7515 §2), and padded standard base64 (§4), the form PEM carries
+//! (RFC 7468). Each decoder accepts exactly the canonical encodings: every character in the
+//! alphabet, the exact padding (none in url form) and zero unused bits. Scalar code, ported in
+//! shape from Verilith's `crates/text/src/base64/scalar.rs` (docs/PORTING.md), proved to compute
+//! the twin `specs/Rfc4648.antt`, whose exactness theorems are in `lemmas/Exact.antt`.
+
+#![targets("x86_64-linux")]
+#![total]
+
+ghost { use Rattle.jose_b64.specs.Rfc4648 as rfc };
+
+/// The character of the 6-bit value `v` (Table 1, or Table 2 if `url`).
+fn sym(url: bool, v: u8) -> u8
+    requires { v < 64 }
+    ensures { result ≡ rfc.sym url v }
+{
+    if v < 26u8 {
+        v + 65u8
+    } else if v < 52u8 {
+        v + 71u8
+    } else if v < 62u8 {
+        v - 4u8
+    } else if v == 62u8 {
+        if url { 45u8 } else { 43u8 }
+    } else {
+        if url { 95u8 } else { 47u8 }
+    }
+}
+
+/// The value of the character `c` in the alphabet (Table 1, or Table 2 if `url`), if it is in it.
+fn val(url: bool, c: u8) -> Option<u8>
+    ensures equal { result ≡ rfc.val url c }
+    ensures small { (v : ℕ) → result ≡ Some v → v < 64 }
+{
+    if c >= 65u8 && c <= 90u8 {
+        Some(c - 65u8)
+    } else if c >= 97u8 && c <= 122u8 {
+        Some(c - 71u8)
+    } else if c >= 48u8 && c <= 57u8 {
+        Some(c + 4u8)
+    } else if c == (if url { 45u8 } else { 43u8 }) {
+        Some(62u8)
+    } else if c == (if url { 95u8 } else { 47u8 }) {
+        Some(63u8)
+    } else {
+        None
+    }
+}
+
+/// Appends the four characters of the full group `a b c`.
+fn put_quad(out: &mut Vec<u8>, url: bool, a: u8, b: u8, c: u8)
+    ensures { out.new ≡ out.old ++ rfc.quad url a b c }
+{
+    out.push(sym(url, a / 4u8));
+    out.push(sym(url, a % 4u8 * 16u8 + b / 16u8));
+    out.push(sym(url, b % 16u8 * 4u8 + c / 64u8));
+    out.push(sym(url, c % 64u8));
+}
+
+/// Appends the two characters of the final group `a`.
+fn put_one(out: &mut Vec<u8>, url: bool, a: u8)
+    ensures { out.new ≡ out.old ++ rfc.one url a }
+{
+    out.push(sym(url, a / 4u8));
+    out.push(sym(url, a % 4u8 * 16u8));
+}
+
+/// Appends the three characters of the final group `a b`.
+fn put_two(out: &mut Vec<u8>, url: bool, a: u8, b: u8)
+    ensures { out.new ≡ out.old ++ rfc.two url a b }
+{
+    out.push(sym(url, a / 4u8));
+    out.push(sym(url, a % 4u8 * 16u8 + b / 16u8));
+    out.push(sym(url, b % 16u8 * 4u8));
+}
+
+/// The unpadded base64url encoding of `x` (RFC 4648 §5, §3.2).
+pub fn encode_url(x: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.encode_url x.now }
+{
+    let n: usize = x.len();
+    let mut out: Vec<u8> = Vec::new();
+    let mut i: usize = 0usize;
+    while n - i >= 3usize {
+        put_quad(&mut out, true, x[i], x[i + 1usize], x[i + 2usize]);
+        i = i + 3usize;
+    }
+    if n - i == 1usize {
+        put_one(&mut out, true, x[i]);
+    } else if n - i == 2usize {
+        put_two(&mut out, true, x[i], x[i + 1usize]);
+    }
+    out
+}
+
+/// The padded standard base64 encoding of `x` (RFC 4648 §4).
+pub fn encode_std(x: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.encode_std x.now }
+{
+    let n: usize = x.len();
+    let mut out: Vec<u8> = Vec::new();
+    let mut i: usize = 0usize;
+    while n - i >= 3usize {
+        put_quad(&mut out, false, x[i], x[i + 1usize], x[i + 2usize]);
+        i = i + 3usize;
+    }
+    if n - i == 1usize {
+        put_one(&mut out, false, x[i]);
+        out.push(61u8);
+        out.push(61u8);
+    } else if n - i == 2usize {
+        put_two(&mut out, false, x[i], x[i + 1usize]);
+        out.push(61u8);
+    }
+    out
+}
+
+/// Appends the three bytes of the full group `c0 c1 c2 c3`, and returns true, if each is in the
+/// alphabet; otherwise returns false.
+fn take4(out: &mut Vec<u8>, url: bool, c0: u8, c1: u8, c2: u8, c3: u8) -> bool
+    ensures { rfc.cat (Some out.old) (rfc.group4 url c0 c1 c2 c3) ≡ cond result (Some out.new) None }
+{
+    let v0: u8 = match val(url, c0) { Some(v) => v, None => return false };
+    let v1: u8 = match val(url, c1) { Some(v) => v, None => return false };
+    let v2: u8 = match val(url, c2) { Some(v) => v, None => return false };
+    let v3: u8 = match val(url, c3) { Some(v) => v, None => return false };
+    out.push(v0 * 4u8 + v1 / 16u8);
+    out.push(v1 % 16u8 * 16u8 + v2 / 4u8);
+    out.push(v2 % 4u8 * 64u8 + v3);
+    true
+}
+
+/// Appends the byte of the final group `c0 c1`, and returns true, if both are in the alphabet and
+/// the 4 unused bits are zero; otherwise returns false.
+fn take2(out: &mut Vec<u8>, url: bool, c0: u8, c1: u8) -> bool
+    ensures { rfc.cat (Some out.old) (rfc.group2 url c0 c1) ≡ cond result (Some out.new) None }
+{
+    let v0: u8 = match val(url, c0) { Some(v) => v, None => return false };
+    let v1: u8 = match val(url, c1) { Some(v) => v, None => return false };
+    if v1 % 16u8 != 0u8 {
+        return false;
+    }
+    out.push(v0 * 4u8 + v1 / 16u8);
+    true
+}
+
+/// Appends the two bytes of the final group `c0 c1 c2`, and returns true, if each is in the
+/// alphabet and the 2 unused bits are zero; otherwise returns false.
+fn take3(out: &mut Vec<u8>, url: bool, c0: u8, c1: u8, c2: u8) -> bool
+    ensures { rfc.cat (Some out.old) (rfc.group3 url c0 c1 c2) ≡ cond result (Some out.new) None }
+{
+    let v0: u8 = match val(url, c0) { Some(v) => v, None => return false };
+    let v1: u8 = match val(url, c1) { Some(v) => v, None => return false };
+    let v2: u8 = match val(url, c2) { Some(v) => v, None => return false };
+    if v2 % 4u8 != 0u8 {
+        return false;
+    }
+    out.push(v0 * 4u8 + v1 / 16u8);
+    out.push(v1 % 16u8 * 16u8 + v2 / 4u8);
+    true
+}
+
+/// The bytes of the canonical unpadded base64url text `s`, or None if `s` is not one
+/// (RFC 4648 §5, §3.2, §3.5; PROFILE.md "JOSE profile").
+pub fn decode_url(s: &[u8]) -> Option<Vec<u8>>
+    ensures { result ≡ specs.decode_url s.now }
+{
+    let n: usize = s.len();
+    let mut out: Vec<u8> = Vec::new();
+    let mut i: usize = 0usize;
+    while n - i >= 4usize {
+        if !take4(&mut out, true, s[i], s[i + 1usize], s[i + 2usize], s[i + 3usize]) {
+            return None;
+        }
+        i = i + 4usize;
+    }
+    let rem: usize = n - i;
+    if rem == 0usize {
+        Some(out)
+    } else if rem == 2usize {
+        if take2(&mut out, true, s[i], s[i + 1usize]) { Some(out) } else { None }
+    } else if rem == 3usize {
+        if take3(&mut out, true, s[i], s[i + 1usize], s[i + 2usize]) { Some(out) } else { None }
+    } else {
+        None
+    }
+}
+
+/// Appends the bytes of the last group `c0 c1 c2 c3` of padded base64 (`xx==`, `xxx=` or
+/// `xxxx`), and returns true, if it is canonical; otherwise returns false.
+fn take_last(out: &mut Vec<u8>, c0: u8, c1: u8, c2: u8, c3: u8) -> bool
+    ensures { rfc.cat (Some out.old) (rfc.last_std c0 c1 c2 c3) ≡ cond result (Some out.new) None }
+{
+    if c3 == 61u8 {
+        if c2 == 61u8 {
+            take2(out, false, c0, c1)
+        } else {
+            take3(out, false, c0, c1, c2)
+        }
+    } else {
+        take4(out, false, c0, c1, c2, c3)
+    }
+}
+
+/// The bytes of the canonical padded base64 text `s`, or None if `s` is not one (RFC 4648 §4,
+/// §3.2, §3.5).
+pub fn decode_std(s: &[u8]) -> Option<Vec<u8>>
+    ensures { result ≡ specs.decode_std s.now }
+{
+    let n: usize = s.len();
+    let mut out: Vec<u8> = Vec::new();
+    let mut i: usize = 0usize;
+    while n - i > 4usize {
+        if !take4(&mut out, false, s[i], s[i + 1usize], s[i + 2usize], s[i + 3usize]) {
+            return None;
+        }
+        i = i + 4usize;
+    }
+    let rem: usize = n - i;
+    if rem == 0usize {
+        Some(out)
+    } else if rem == 4usize {
+        if take_last(&mut out, s[i], s[i + 1usize], s[i + 2usize], s[i + 3usize]) { Some(out) } else { None }
+    } else {
+        None
+    }
+}

@@ -1,0 +1,10 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+# base64 (RFC 4648): unpadded canonical base64url (§5) and padded canonical standard base64
+# (§4). The twin is specs/Rfc4648.antt; lemmas/ holds its exactness theorems and known answers;
+# src/lib.rt is the scalar encoder and decoder, proved to compute the twin.
+rattle_library(
+    name = "jose_b64",
+    deps = ["@rattle//library/std"],
+    visibility = ["//visibility:public"],
+)
