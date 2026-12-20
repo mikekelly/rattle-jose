@@ -7,7 +7,17 @@ from native.List use drop_of_length-le, elements, lengths
 from std.List use append-nil, append_assoc
 
 pub mod Steps
-from Rattle.jose_json.crate.proofs.Steps use chars-fail, chars-next, chars-quote, chars-spent, same-length
+pub mod Value
+from Rattle.jose_json.crate.proofs.Steps use
+    chars-fail, chars-next, chars-quote, chars-spent, items-close, items-comma, items-end, items-fail,
+    items-other, member-no-colon, member-no-colon-end, member-no-name, member-no-value, member-not-quote,
+    member-seen, member-some, members-close, members-comma, members-end, members-fail, members-other,
+    same-length, value-array, value-array-empty, value-object, value-object-empty, value-plain, value-zero
 
 pub ruleset default_tactic = (auto, append-nil, append_assoc, drop_next, drop_of_length-le, lengths,
     same-length, chars-quote, chars-spent, chars-fail, chars-next)
+
+pub ruleset values = (items-close, items-comma, items-end, items-fail, items-other, member-no-colon,
+    member-no-colon-end, member-no-name, member-no-value, member-not-quote, member-seen, member-some,
+    members-close, members-comma, members-end, members-fail, members-other, value-array,
+    value-array-empty, value-object, value-object-empty, value-plain, value-zero)

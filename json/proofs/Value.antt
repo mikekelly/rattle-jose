@@ -1,0 +1,66 @@
+-- The goals of `value`: each step of the object and array loops is a step of the twin's
+-- `members` or `items` (proofs/Steps.antt), with the readers' contracts as its facts.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Value ⦃this_target : ThisTarget⦄ where
+
+from Rattle.jose_json.crate.needs use
+    value-items-preserved-goal, value-members-init-goal, value-members-preserved-goal,
+    value-returns-else-input-eq125-goal, value-returns-goal, value-returns-in-None-2-goal,
+    value-returns-in-None-goal, value-returns-then-input-eq125-2-goal,
+    value-returns-then-input-eq93-2-goal, value-returns-then-input-eq93-goal,
+    value-returns-then-input-ne34-goal, value-returns-then-input-ne58-goal,
+    value-returns-then-j-len-2-goal, value-returns-then-j3-len-goal,
+    value-returns-then-j6-len-goal, value-returns-then-seen_has-goal
+from Rattle.jose_json.crate.proofs.Steps use
+    items-close, items-comma, items-end, items-fail, items-other, member-no-colon,
+    member-no-colon-end, member-no-name, member-no-value, member-not-quote, member-seen,
+    member-some, members-close, members-comma, members-end, members-fail, members-other,
+    value-array, value-array-empty, value-object, value-object-empty, value-plain, value-scalar,
+    value-zero
+use Rattle.jose_json.specs.Rfc8259 as json
+use Rattle.jose_json.specs.Code as code
+from Rattle.jose_json.types use BeginArr, BeginObj, Close, Event, Name
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+from native.List use drop_of_length-le
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, length, true, ℕ, ◌++◌, ◌-◌, ◌+◌,
+    ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌<◌, refl, inl, inr, ◌⊎◌
+from std.List use append_assoc
+from std.Path use ap, sym, ◌∙◌
+
+-- ---- Objects: the member loop's refusals, one per step of `member`
+
+pub value-returns-then-j-len-2 {𝓁} : value-returns-then-j-len-2-goal {𝓁}
+value-returns-then-j-len-2 known =
+  let L : List ℕ = known.args.input.now in
+  let j : ℕ = known.members.j in
+  let inner = json.value (known.args.d - 1) in
+  let e0 : drop j L ≡ [] =
+    drop_of_length-le L (omega (known.if-j-len-then-c-eq123.is, known.len-then-c-eq123-2.ensures.value)) in
+  let m : json.member inner known.members.seen known.members.out (drop j L) ≡ None = rw e0 refl in
+  known.members.invariant.2 ∙ members-fail inner known.members.k known.members.seen known.members.out (drop j L) known.if-k-eq0.is m
+
+pub value-returns-then-input-ne34 {𝓁} : value-returns-then-input-ne34-goal {𝓁}
+value-returns-then-input-ne34 known =
+  let L : List ℕ = known.args.input.now in
+  let j : ℕ = known.members.j in
+  let inner = json.value (known.args.d - 1) in
+  let e1 : drop j L ≡ known.element-input-3.value ∷ drop (j + 1) L = drop_next L j known.element-input-3.is in
+  let m : json.member inner known.members.seen known.members.out (drop j L) ≡ None =
+    rw e1 (member-not-quote inner known.members.seen known.members.out known.element-input-3.value (drop (j + 1) L) known.if-input-ne34.is) in
+  known.members.invariant.2 ∙ members-fail inner known.members.k known.members.seen known.members.out (drop j L) known.if-k-eq0.is m
+
+pub value-returns-in-None {𝓁} : value-returns-in-None-goal {𝓁}
+value-returns-in-None known =
+  let L : List ℕ = known.args.input.now in
+  let j : ℕ = known.members.j in
+  let inner = json.value (known.args.d - 1) in
+  let e1 : drop j L ≡ 34 ∷ drop (j + 1) L =
+    drop_next L j known.element-input-3.is ∙ ap (λ x. x ∷ drop (j + 1) L) known.if-input-ne34.is in
+  let hs : json.string (drop (j + 1) L) ≡ None =
+    known.string.ensures.value ∙ ap (λ r. code.at_pair L r) known.in-None.is in
+  let m : json.member inner known.members.seen known.members.out (drop j L) ≡ None =
+    rw e1 (member-no-name inner known.members.seen known.members.out (drop (j + 1) L) hs) in
+  known.members.invariant.2 ∙ members-fail inner known.members.k known.members.seen known.members.out (drop j L) known.if-k-eq0.is m

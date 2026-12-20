@@ -1,13 +1,16 @@
 -- Facts about the twin's readers, one step at a time, in the form in which the code's goals
 -- need them.
 
-from Rattle.jose_json.specs.Rfc8259 use char, chars, close, same
+from Rattle.jose_json.specs.Rfc8259 use
+    char, chars, close, items, member, members, same, scalar, seen_has, skip_ws, string, value
+from Rattle.jose_json.types use BeginArr, BeginObj, Close, Event, Name
 use Rattle.jose_json.specs.Code as code
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, eqb, false, length, true, ℕ, ◌&&◌, ◌++◌, ◌-◌, ◌∷◌,
-    ◌≡◌, ◌≢◌, refl
+    ◌≡◌, ◌≢◌, refl, ◌⊎◌, inl, inr
 from std.Path use ap, sym, ◌∙◌
+from std.List use append_assoc
 
 -- ---- same
 
@@ -48,3 +51,152 @@ pub chars-next : (n : ℕ) (out rest out' rest' : List ℕ) (c : ℕ) → n ≢ 
   → chars n out (c ∷ rest) ≡ chars (n - 1) out' rest'
 chars-next zero out rest out' rest' c nz ne h = absurd (nz refl)
 chars-next (suc m) out rest out' rest' c nz ne h = grind (chars-into-some m out out' rest' (char c rest) h)
+
+-- ---- member
+
+pub member-not-quote : (inner : List Event → List ℕ → Option (List Event × List ℕ))
+  (seen : List (List ℕ)) (acc : List Event) (q : ℕ) (xs : List ℕ) → q ≢ 34
+  → member inner seen acc (q ∷ xs) ≡ None
+member-not-quote inner seen acc q xs ne = grind
+
+pub member-no-name : (inner : List Event → List ℕ → Option (List Event × List ℕ))
+  (seen : List (List ℕ)) (acc : List Event) (xs : List ℕ) → string xs ≡ None
+  → member inner seen acc (34 ∷ xs) ≡ None
+member-no-name inner seen acc xs hs = grind (hs)
+
+pub member-seen : (inner : List Event → List ℕ → Option (List Event × List ℕ))
+  (seen : List (List ℕ)) (acc : List Event) (xs name r : List ℕ) → string xs ≡ Some (name, r)
+  → seen_has seen name ≡ true
+  → member inner seen acc (34 ∷ xs) ≡ None
+member-seen inner seen acc xs name r hs hn = grind (hs, hn)
+
+pub member-no-colon-end : (inner : List Event → List ℕ → Option (List Event × List ℕ))
+  (seen : List (List ℕ)) (acc : List Event) (xs name r : List ℕ) → string xs ≡ Some (name, r)
+  → seen_has seen name ≡ false → skip_ws r ≡ []
+  → member inner seen acc (34 ∷ xs) ≡ None
+member-no-colon-end inner seen acc xs name r hs hn hw = grind (hs, hn, hw)
+
+pub member-no-colon : (inner : List Event → List ℕ → Option (List Event × List ℕ))
+  (seen : List (List ℕ)) (acc : List Event) (xs name r r2 : List ℕ) (c : ℕ) → string xs ≡ Some (name, r)
+  → seen_has seen name ≡ false → skip_ws r ≡ c ∷ r2 → c ≢ 58
+  → member inner seen acc (34 ∷ xs) ≡ None
+member-no-colon inner seen acc xs name r r2 c hs hn hw ne = grind (hs, hn, hw)
+
+pub member-no-value : (inner : List Event → List ℕ → Option (List Event × List ℕ))
+  (seen : List (List ℕ)) (acc : List Event) (xs name r r2 : List ℕ) → string xs ≡ Some (name, r)
+  → seen_has seen name ≡ false → skip_ws r ≡ 58 ∷ r2 → inner (acc ++ [ Name name ]) (skip_ws r2) ≡ None
+  → member inner seen acc (34 ∷ xs) ≡ None
+member-no-value inner seen acc xs name r r2 hs hn hw hv = grind (hs, hn, hw, hv)
+
+pub member-some : (inner : List Event → List ℕ → Option (List Event × List ℕ))
+  (seen : List (List ℕ)) (acc acc' : List Event) (xs name r r2 r3 : List ℕ) → string xs ≡ Some (name, r)
+  → seen_has seen name ≡ false → skip_ws r ≡ 58 ∷ r2
+  → inner (acc ++ [ Name name ]) (skip_ws r2) ≡ Some (acc', r3)
+  → member inner seen acc (34 ∷ xs) ≡ Some (name, acc', skip_ws r3)
+member-some inner seen acc acc' xs name r r2 r3 hs hn hw hv = grind (hs, hn, hw, hv)
+
+-- ---- members
+
+pub members-fail : (inner : List Event → List ℕ → Option (List Event × List ℕ)) (k : ℕ)
+  (seen : List (List ℕ)) (acc : List Event) (xs : List ℕ) → k ≢ 0
+  → member inner seen acc xs ≡ None → members inner k seen acc xs ≡ None
+members-fail inner zero seen acc xs nz h = absurd (nz refl)
+members-fail inner (suc k) seen acc xs nz h = grind (h)
+
+pub members-end : (inner : List Event → List ℕ → Option (List Event × List ℕ)) (k : ℕ)
+  (seen : List (List ℕ)) (acc acc' : List Event) (xs name : List ℕ) → k ≢ 0
+  → member inner seen acc xs ≡ Some (name, acc', []) → members inner k seen acc xs ≡ None
+members-end inner zero seen acc acc' xs name nz h = absurd (nz refl)
+members-end inner (suc k) seen acc acc' xs name nz h = grind (h)
+
+pub members-comma : (inner : List Event → List ℕ → Option (List Event × List ℕ)) (k : ℕ)
+  (seen : List (List ℕ)) (acc acc' : List Event) (xs name rest : List ℕ) → k ≢ 0
+  → member inner seen acc xs ≡ Some (name, acc', 44 ∷ rest)
+  → members inner k seen acc xs ≡ members inner (k - 1) (seen ++ [ name ]) acc' (skip_ws rest)
+members-comma inner zero seen acc acc' xs name rest nz h = absurd (nz refl)
+members-comma inner (suc k) seen acc acc' xs name rest nz h = grind (h)
+
+pub members-close : (inner : List Event → List ℕ → Option (List Event × List ℕ)) (k : ℕ)
+  (seen : List (List ℕ)) (acc acc' : List Event) (xs name rest : List ℕ) → k ≢ 0
+  → member inner seen acc xs ≡ Some (name, acc', 125 ∷ rest)
+  → members inner k seen acc xs ≡ Some (acc' ++ [ Close ], rest)
+members-close inner zero seen acc acc' xs name rest nz h = absurd (nz refl)
+members-close inner (suc k) seen acc acc' xs name rest nz h = grind (h)
+
+pub members-other : (inner : List Event → List ℕ → Option (List Event × List ℕ)) (k : ℕ)
+  (seen : List (List ℕ)) (acc acc' : List Event) (xs name rest : List ℕ) (c : ℕ) → k ≢ 0
+  → member inner seen acc xs ≡ Some (name, acc', c ∷ rest) → c ≢ 44 → c ≢ 125
+  → members inner k seen acc xs ≡ None
+members-other inner zero seen acc acc' xs name rest c nz h n1 n2 = absurd (nz refl)
+members-other inner (suc k) seen acc acc' xs name rest c nz h n1 n2 = grind (h)
+
+-- ---- items
+
+pub items-fail : (inner : List Event → List ℕ → Option (List Event × List ℕ)) (k : ℕ)
+  (acc : List Event) (xs : List ℕ) → k ≢ 0 → inner acc xs ≡ None → items inner k acc xs ≡ None
+items-fail inner zero acc xs nz h = absurd (nz refl)
+items-fail inner (suc k) acc xs nz h = grind (h)
+
+pub items-end : (inner : List Event → List ℕ → Option (List Event × List ℕ)) (k : ℕ)
+  (acc acc' : List Event) (xs r : List ℕ) → k ≢ 0 → inner acc xs ≡ Some (acc', r) → skip_ws r ≡ []
+  → items inner k acc xs ≡ None
+items-end inner zero acc acc' xs r nz h hw = absurd (nz refl)
+items-end inner (suc k) acc acc' xs r nz h hw = grind (h, hw)
+
+pub items-comma : (inner : List Event → List ℕ → Option (List Event × List ℕ)) (k : ℕ)
+  (acc acc' : List Event) (xs r rest : List ℕ) → k ≢ 0 → inner acc xs ≡ Some (acc', r)
+  → skip_ws r ≡ 44 ∷ rest → items inner k acc xs ≡ items inner (k - 1) acc' (skip_ws rest)
+items-comma inner zero acc acc' xs r rest nz h hw = absurd (nz refl)
+items-comma inner (suc k) acc acc' xs r rest nz h hw = grind (h, hw)
+
+pub items-close : (inner : List Event → List ℕ → Option (List Event × List ℕ)) (k : ℕ)
+  (acc acc' : List Event) (xs r rest : List ℕ) → k ≢ 0 → inner acc xs ≡ Some (acc', r)
+  → skip_ws r ≡ 93 ∷ rest → items inner k acc xs ≡ Some (acc' ++ [ Close ], rest)
+items-close inner zero acc acc' xs r rest nz h hw = absurd (nz refl)
+items-close inner (suc k) acc acc' xs r rest nz h hw = grind (h, hw)
+
+pub items-other : (inner : List Event → List ℕ → Option (List Event × List ℕ)) (k : ℕ)
+  (acc acc' : List Event) (xs r rest : List ℕ) (c : ℕ) → k ≢ 0 → inner acc xs ≡ Some (acc', r)
+  → skip_ws r ≡ c ∷ rest → c ≢ 44 → c ≢ 93 → items inner k acc xs ≡ None
+items-other inner zero acc acc' xs r rest c nz h hw n1 n2 = absurd (nz refl)
+items-other inner (suc k) acc acc' xs r rest c nz h hw n1 n2 = grind (h, hw)
+
+-- ---- value
+
+pub value-object : (d : ℕ) (acc : List Event) (rest r : List ℕ) (c : ℕ) → d ≢ 0
+  → skip_ws rest ≡ c ∷ r → c ≢ 125
+  → value d acc (123 ∷ rest) ≡ members (value (d - 1)) 16 [] (acc ++ [ BeginObj ]) (c ∷ r)
+value-object zero acc rest r c nz hw ne = absurd (nz refl)
+value-object (suc e) acc rest r c nz hw ne = grind (hw)
+
+pub value-object-empty : (d : ℕ) (acc : List Event) (rest r : List ℕ) → d ≢ 0
+  → skip_ws rest ≡ 125 ∷ r → value d acc (123 ∷ rest) ≡ Some ((acc ++ [ BeginObj ]) ++ [ Close ], r)
+value-object-empty zero acc rest r nz hw = absurd (nz refl)
+value-object-empty (suc e) acc rest r nz hw = grind (hw, append_assoc)
+
+pub value-array : (d : ℕ) (acc : List Event) (rest r : List ℕ) (c : ℕ) → d ≢ 0
+  → skip_ws rest ≡ c ∷ r → c ≢ 93
+  → value d acc (91 ∷ rest) ≡ items (value (d - 1)) 16 (acc ++ [ BeginArr ]) (c ∷ r)
+value-array zero acc rest r c nz hw ne = absurd (nz refl)
+value-array (suc e) acc rest r c nz hw ne = grind (hw)
+
+pub value-array-empty : (d : ℕ) (acc : List Event) (rest r : List ℕ) → d ≢ 0
+  → skip_ws rest ≡ 93 ∷ r → value d acc (91 ∷ rest) ≡ Some ((acc ++ [ BeginArr ]) ++ [ Close ], r)
+value-array-empty zero acc rest r nz hw = absurd (nz refl)
+value-array-empty (suc e) acc rest r nz hw = grind (hw, append_assoc)
+
+pub value-zero : (acc : List Event) (c : ℕ) (rest : List ℕ) → value 0 acc (c ∷ rest) ≡ scalar acc c rest
+value-zero acc c rest = refl
+
+pub value-plain : (d : ℕ) (acc : List Event) (c : ℕ) (rest : List ℕ) → c ≢ 123 → c ≢ 91
+  → value d acc (c ∷ rest) ≡ scalar acc c rest
+value-plain zero acc c rest n1 n2 = refl
+value-plain (suc e) acc c rest n1 n2 = grind
+
+pub value-scalar : (d : ℕ) (acc : List Event) (c : ℕ) (rest : List ℕ) → (d ≡ 0) ⊎ (c ≢ 123)
+  → (d ≡ 0) ⊎ (c ≢ 91) → value d acc (c ∷ rest) ≡ scalar acc c rest
+value-scalar zero acc c rest h1 h2 = refl
+value-scalar (suc e) acc c rest h1 h2 =
+  value-plain (suc e) acc c rest
+    (elim h1 [ inl z ↦ absurd (omega z) | inr n ↦ n ])
+    (elim h2 [ inl z ↦ absurd (omega z) | inr n ↦ n ])
