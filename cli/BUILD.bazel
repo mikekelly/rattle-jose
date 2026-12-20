@@ -8,6 +8,7 @@ rattle_binary(
     deps = [
         "//b64:jose_b64",
         "//json:jose_json",
+        "//jws:jose_jws",
         "//pem:jose_pem",
         "//sign:jose_sign",
         "//thumb:jose_thumb",
