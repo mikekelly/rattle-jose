@@ -134,7 +134,7 @@ mod jws;
 mod sign;
 mod thumb;
 
-fn answer(line: &[u8]) -> Option<Vec<u8>> {
+fn answer(ids: &mut rattle_http_shared::sig::LogIds, line: &[u8]) -> Option<Vec<u8>> {
     let mut t = line;
     if !t.is_empty() && t[t.len() - 1] == b'\n' {
         t = t.split_at(t.len() - 1).0;
@@ -151,15 +151,15 @@ fn answer(line: &[u8]) -> Option<Vec<u8>> {
         Reply::NotMine => {}
         reply => return finish(reply),
     }
-    match thumb::answer(fields.as_slice()) {
+    match thumb::answer(ids, fields.as_slice()) {
         Reply::NotMine => {}
         reply => return finish(reply),
     }
-    match sign::answer(fields.as_slice()) {
+    match sign::answer(ids, fields.as_slice()) {
         Reply::NotMine => {}
         reply => return finish(reply),
     }
-    finish(jws::answer(fields.as_slice()))
+    finish(jws::answer(ids, fields.as_slice()))
 }
 
 /// The line that a module's reply gives, or None to stop the driver.
@@ -182,6 +182,10 @@ mod serving {
     #[unconfined]
     #[partial]
     pub fn serve() -> io::Result<bool> {
+        let mut ids = match rattle_http_shared::sig::LogIds::take() {
+            Some(ids) => ids,
+            None => return Ok(false),
+        };
         let input = io::stdin();
         let mut output = BufWriter::new(io::stdout());
         let mut line = String::new();
@@ -190,7 +194,7 @@ mod serving {
             if input.read_line(&mut line)? == 0 {
                 break;
             }
-            match super::answer(line.as_bytes()) {
+            match super::answer(&mut ids, line.as_bytes()) {
                 Some(text) => output.write_all(text.as_slice())?,
                 None => {
                     output.flush()?;

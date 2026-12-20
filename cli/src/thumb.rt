@@ -1,9 +1,11 @@
 //! The driver's `thumb` commands (stub: no command yet).
 
 use crate::Reply;
+use rattle_http_shared::sig::LogIds;
 
-/// The answer to a request whose fields (split by single spaces) are `fields`.
-pub fn answer(fields: &[Vec<u8>]) -> Reply {
-    let _ = fields;
+/// The answer to a request whose fields (split by single spaces) are `fields`. Every operation
+/// opens its own log with `sig::new_log(ids)`.
+pub fn answer(ids: &mut LogIds, fields: &[Vec<u8>]) -> Reply {
+    let _ = (ids, fields);
     Reply::NotMine
 }
