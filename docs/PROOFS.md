@@ -21,6 +21,10 @@ invariant (`proofs/Invariants.antt`); `value` recurses on the depth (its size is
 
 ### Planted bugs
 
+**Historical: this first campaign was run in place in the shared checkout, before the disposable-copy
+rule was enforced here; every bug below was re-measured in a disposable copy on 20 December 2026
+("Re-measurement in a disposable copy", at the end), with the same outcomes unless noted there.**
+
 Each was applied in place under the marker `PLANTING` (`tests/mutations_json.py NAME`), checked
 with `tools/b build //json:jose_json`, and reverted with `git checkout -- json/`. For the code
 plants, `tests/json.py` was also run on a driver built from the planted code without proofs
@@ -99,6 +103,10 @@ lenient reader reads back exactly what the encoder wrote (`body-wrap`, `parse-ch
 
 ### Planted bugs (base64 and PEM)
 
+**Historical: this first campaign was run in place in the shared checkout, before the disposable-copy
+rule was enforced here; every bug below was re-measured in a disposable copy on 20 December 2026
+("Re-measurement in a disposable copy", at the end), with the same outcomes unless noted there.**
+
 Each was applied in place under the marker `PLANTING` (`tests/mutations_b64.py NAME`), checked
 with the crate's trial (`tools/b run //b64:jose_b64.dev` or `//pem:jose_pem.dev`), and reverted
 with `git checkout -- b64 pem`. Each was also built, under the marker, into a stand-in driver
@@ -138,6 +146,10 @@ is proved to compute.
 
 ### Planted bugs (thumbprint)
 
+**Historical: this first campaign was run in place in the shared checkout, before the disposable-copy
+rule was enforced here; every bug below was re-measured in a disposable copy on 20 December 2026
+("Re-measurement in a disposable copy", at the end), with the same outcomes unless noted there.**
+
 Each was applied in place under the marker `PLANTING.B` (`tests/mutations_thumb.py NAME`),
 checked with `tools/b run //thumb:jose_thumb.dev`, and reverted with `git checkout -- thumb`;
 then built, under the marker, into an untracked copy of the driver with `proved = False`
@@ -165,6 +177,10 @@ then built, under the marker, into an untracked copy of the driver with `proved 
 The code mirrors the twin's fuel (`members` gets the number of events after the BeginObj) with a
 counter, so no fuel-adequacy proof is needed; `skip` (internal) requires `1 ≤ i`, which bounds
 its depth counter below the address space.
+
+**Historical: this first campaign was run in place in the shared checkout under a worker's marker,
+before the disposable-copy rule was enforced here; every bug below was re-measured in a disposable
+copy on 20 December 2026 ("Re-measurement in a disposable copy", at the end).**
 
 | Bug (`tests/mutations_obj.py`) | Where | Caught by |
 |---|---|---|
@@ -194,6 +210,9 @@ base64url, header bytes and members, `json` round trip of every text) and each s
 (nonce, url, kid 256/257; payload 12,288/12,289; header 4,095/4,096/4,097); non-UTF-8 texts;
 random inputs (seed 5). PASS.
 
+**Historical: this first campaign was run in place in the shared checkout under a worker's marker,
+before the disposable-copy rule was enforced here; every bug below was re-measured in a disposable
+copy on 20 December 2026 ("Re-measurement in a disposable copy", at the end).**
 | Bug | Where | Caught by |
 |---|---|---|
 | header member order changed in the code only (url before nonce) | `sign/src/lib.rt` `header` | proof (`header` goal `returns`); `tests/sign.py` (all 96 bodies) |
@@ -264,6 +283,10 @@ Which written cases target the plan's planted bugs:
 
 ### Planted bugs (jose_jws)
 
+**Historical: this first campaign was run in place in the shared checkout, before the disposable-copy
+rule was enforced here; every bug below was re-measured in a disposable copy on 20 December 2026
+("Re-measurement in a disposable copy", at the end), with the same outcomes unless noted there.**
+
 Each was applied in place under the marker `PLANTING.B` (`tests/mutations_jws.py NAME`, exact
 patches against `jws/src/lib.rt`, or the twin where noted), checked with
 `tools/b build //jws:jose_jws`, and reverted with `git checkout -- jws/src jws/specs/Jws.antt`.
@@ -295,3 +318,67 @@ cross-operation variant). `verify_jws` takes the operation's `&mut CryptoLog` an
 `LogIds`, so it cannot open or reach another log; that the log passed is the current
 operation's own is F's obligation (INTERFACES.md I1, O2 at the wrapper's caller), not a gap
 here.
+
+## Re-measurement in a disposable copy (final review finding 3)
+
+On 20 December 2026 (22:24–23:11 UTC) every plant of the in-place campaigns above was applied again,
+by the shared checkout's `tests/mutations_*.py N ../rattle-jose-plant`, to a disposable worktree at
+`30a5978` (never to this checkout), by `tests/replant.py`: the crate built with its proofs
+(`tools/b build`), then, for a bug in the code, the driver built in the copy with `proved = False` on
+cli's rule (in the copy only) and the area's tests run on it. The copy and its output base were
+removed afterwards. The raw results, one JSON line per bug, are in
+[plants-remeasured.jsonl](plants-remeasured.jsonl). **Every bug fails the proof build.** Test counts
+are against the suites as they now stand (`tests/jws.py` 3,764 checks; `tests/interop.py` 520 checks,
+including the sign→verify round trips added after the first campaign), so some differ from the
+first campaign's.
+
+| Script | Bug | Proof build | Tests (failures) |
+|---|---|---|---|
+| json | M4 | fails | json.py 329 |
+| json | M4b | fails: `seen_has` goal left open | json.py 329 |
+| json | depth | fails: `parse` goal left open | json.py 27 |
+| json | surrogate | fails: `after_u` goal left open | json.py 6 |
+| json | overlong | fails: `width` goal left open | json.py 4 |
+| json | number | fails: `scalar` goal left open | json.py 7 |
+| json | trailing | fails: `parse` goal left open | json.py 227 |
+| json | twin-duplicate | fails: a known answer or a stated equation no longer checks | — (twin only; the code is unchanged) |
+| json | twin-depth | fails: a known answer or a stated equation no longer checks | — (twin only; the code is unchanged) |
+| obj | flat-any | fails: `flat` goal left open | jws.py 0 — **no test sees it** |
+| obj | trailing | fails: `object` goal left open | jws.py 0 — **no test sees it** |
+| obj | lookup-next | fails: `lookup` goal left open | jws.py 1598 |
+| obj | twin-flat | fails: a known answer or a stated equation no longer checks | — (twin only; the code is unchanged) |
+| b64 | M5 | fails: `take2` goal left open | b64.py 516, pem.py 0 |
+| b64 | U1 | fails: `decode_url` goal left open | b64.py 171, pem.py 0 |
+| b64 | U2 | fails: `val` goal left open | b64.py 90, pem.py 0 |
+| b64 | T1 | fails: a known answer or a stated equation no longer checks | b64.py 13622, pem.py 1355 |
+| b64 | T2 | fails: a known answer or a stated equation no longer checks | b64.py 506, pem.py 0 |
+| b64 | P1 | fails: `decode_chain` goal left open | b64.py 0, pem.py 4 |
+| b64 | P2 | fails: `push_lines` goal left open | b64.py 0, pem.py 1346 |
+| b64 | P3 | fails: `decode_chain` goal left open | b64.py 0, pem.py 14 |
+| b64 | P4 | fails: a known answer or a stated equation no longer checks | b64.py 0, pem.py 14 |
+| thumb | K1 | fails: a known answer or a stated equation no longer checks | thumbprint.py 77 |
+| thumb | K1c | fails: `thumbprint_input` goal left open | thumbprint.py 77 |
+| thumb | K2 | fails: `thumbprint_input` goal left open | thumbprint.py 77 |
+| thumb | K3 | fails: `thumbprint_b64` goal left open | thumbprint.py 77 |
+| thumb | K4 | fails: `key_authorization` goal left open | thumbprint.py 10 |
+| jws | M1 | fails: the hand answer for `verify_jws`'s clause no longer proves | jws.py 7, interop.py 0 |
+| jws | M2 | fails: `resolve` goal left open | jws.py 32, interop.py 30 |
+| jws | M3 | fails: `key_ref` goal left open | jws.py 0, interop.py 0 — **no test sees it** |
+| jws | M7 | fails: the hand answer no longer type-checks (a fact it uses is gone) | jws.py 54, interop.py 30 |
+| jws | M8a | fails: the hand answer for `verify_jws`'s clause no longer proves | jws.py 24, interop.py 72 |
+| jws | M8b | fails: the hand answer for `verify_jws`'s clause no longer proves | jws.py 24, interop.py 90 |
+| jws | M8c | fails: the hand answer for `verify_jws`'s clause no longer proves | jws.py 24, interop.py 90 |
+| jws | M8d | fails: the hand answer no longer type-checks (a fact it uses is gone) | jws.py 0, interop.py 0 — **no test sees it** |
+| jws | M9 | fails: the hand answer for `verify_jws`'s clause no longer proves | jws.py 1, interop.py 30 |
+| jws | LF | fails: `verify_jws` goal left open | jws.py 37, interop.py 0 |
+| jws | PRIV | fails | — (twin only; the code is unchanged) |
+| jws | R67 | fails: `check` goal left open | jws.py 2, interop.py 0 |
+| sign | order | fails: `header` goal left open | sign.py 96 |
+| sign | kid | fails: `header` goal left open | sign.py 18 |
+| sign | std | fails: the hand answer no longer type-checks (a fact it uses is gone) | sign.py 51 |
+
+No bug is caught by neither. Invisible to every test, as before: jws M3 (masked by `header_of`'s count;
+M3b, measured in a disposable copy, reaches acceptance and is caught), M8d (the purpose is not printed),
+the twin-only plants, and obj `flat-any` and `trailing` (the verifier's corpus cannot reach them).
+New since the first campaign: obj `lookup-next` now also fails 1,598 jws.py checks, and the interop
+round trips catch M2 and M9.
