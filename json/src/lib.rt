@@ -401,6 +401,36 @@ fn string(input: &[u8], i: usize) -> Option<(Vec<u8>, usize)>
     }
 }
 
+/// Whether `s` is well-formed UTF-8 (RFC 3629 §4): `json.utf8_ok`, the hypothesis of the
+/// round trip of `write_text`.
+pub fn utf8_ok(s: &[u8]) -> bool
+    ensures { result ≡ json.utf8_ok s.now }
+{
+    let mut scratch: Vec<u8> = Vec::new();
+    let mut i: usize = 0;
+    let mut n: usize = s.len();
+    loop {
+        if i >= s.len() {
+            return true;
+        }
+        if n == 0 {
+            return false;
+        }
+        n -= 1;
+        let c = s[i];
+        if c < 128 {
+            i += 1;
+        } else {
+            match multi(s, i + 1, c, &mut scratch) {
+                None => return false,
+                Some(j) => {
+                    i = j;
+                }
+            }
+        }
+    }
+}
+
 /// A copy of `v`.
 fn copy(v: &[u8]) -> Vec<u8>
     ensures { result ≡ v.now }

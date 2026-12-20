@@ -2,7 +2,8 @@
 -- need them.
 
 from Rattle.jose_json.specs.Rfc8259 use
-    char, chars, close, items, member, members, same, scalar, seen_has, skip_ws, string, value
+    char, chars, close, items, member, members, multi, same, scalar, seen_has, skip_ws, string,
+    utf8_chars, value
 from Rattle.jose_json.types use BeginArr, BeginObj, Close, Event, Name
 use Rattle.jose_json.specs.Code as code
 from Prim.Native.Nat use suc, zero
@@ -11,6 +12,7 @@ from RattleGenerated.Prelude use
     ◌≡◌, ◌≢◌, refl, ◌⊎◌, inl, inr
 from std.Path use ap, sym, ◌∙◌
 from std.List use append_assoc
+from Prim.Native.Nat use ◌<◌, ◌≤◌
 
 -- ---- same
 
@@ -200,3 +202,37 @@ value-scalar (suc e) acc c rest h1 h2 =
   value-plain (suc e) acc c rest
     (elim h1 [ inl z ↦ absurd (omega z) | inr n ↦ n ])
     (elim h2 [ inl z ↦ absurd (omega z) | inr n ↦ n ])
+
+-- ---- utf8_chars
+
+pub utf8-empty : (n : ℕ) → utf8_chars n [] ≡ true
+utf8-empty zero = refl
+utf8-empty (suc n) = refl
+
+pub utf8-spent : (n c : ℕ) (r : List ℕ) → n ≡ 0 → utf8_chars n (c ∷ r) ≡ false
+utf8-spent zero c r e = refl
+utf8-spent (suc n) c r e = absurd (omega e)
+
+pub utf8-low : (n c : ℕ) (r : List ℕ) → n ≢ 0 → c < 128 → utf8_chars n (c ∷ r) ≡ utf8_chars (n - 1) r
+utf8-low zero c r nz lt = absurd (nz refl)
+utf8-low (suc n) c r nz lt = grind (lt)
+
+utf8-into-none : (m : ℕ) (out : List ℕ) (o : Option (List ℕ × List ℕ)) → code.into out o ≡ None
+  → elim o [ None ↦ false | Some p ↦ utf8_chars m p.1 ] ≡ false
+utf8-into-none m out None h = refl
+utf8-into-none m out (Some p) h = cc h
+
+utf8-into-some : (m : ℕ) (out out' r' : List ℕ) (o : Option (List ℕ × List ℕ)) → code.into out o ≡ Some (out', r')
+  → elim o [ None ↦ false | Some p ↦ utf8_chars m p.1 ] ≡ utf8_chars m r'
+utf8-into-some m out out' r' None h = cc h
+utf8-into-some m out out' r' (Some p) h = cc h
+
+pub utf8-multi-none : (n c : ℕ) (r out : List ℕ) → n ≢ 0 → 128 ≤ c → code.into out (multi c r) ≡ None
+  → utf8_chars n (c ∷ r) ≡ false
+utf8-multi-none zero c r out nz ge h = absurd (nz refl)
+utf8-multi-none (suc m) c r out nz ge h = grind (ge, utf8-into-none m out (multi c r) h)
+
+pub utf8-multi-some : (n c : ℕ) (r out out' r' : List ℕ) → n ≢ 0 → 128 ≤ c
+  → code.into out (multi c r) ≡ Some (out', r') → utf8_chars n (c ∷ r) ≡ utf8_chars (n - 1) r'
+utf8-multi-some zero c r out out' r' nz ge h = absurd (nz refl)
+utf8-multi-some (suc m) c r out out' r' nz ge h = grind (ge, utf8-into-some m out out' r' (multi c r) h)
