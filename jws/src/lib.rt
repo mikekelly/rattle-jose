@@ -533,10 +533,15 @@ pub fn verify_jws<K: KeyLookup>(log: &mut CryptoLog, body: &[u8], expected_url: 
         → (jws.Passed (jws.verdict body.now expected_url.now (K-KeyLookup.accounts keys.now) (K-KeyLookup.expects keys.now)))
           × (st.LOG_LIMIT ≤ length log.old.entries) × (log.new.entries ≡ log.old.entries)
     }
+    ensures capacity {
+        jws.Passed (jws.verdict body.now expected_url.now (K-KeyLookup.accounts keys.now) (K-KeyLookup.expects keys.now))
+        → st.LOG_LIMIT ≤ length log.old.entries → result ≡ Err types.LogFull
+    }
     ensures bad {
         result ≡ Err types.BadSignature
         → (k : List ℕ) × (c : specs.Jws.Checked)
           × (jws.verdict body.now expected_url.now (K-KeyLookup.accounts keys.now) (K-KeyLookup.expects keys.now) ≡ Ok (c, k))
+          × (length log.old.entries < st.LOG_LIMIT)
           × (log.new.entries ≡ log.old.entries ++ [ jws.jws_entry k (jws.signing_input body.now) (jws.sig body.now) false ])
     }
     ensures ok {
@@ -545,7 +550,7 @@ pub fn verify_jws<K: KeyLookup>(log: &mut CryptoLog, body: &[u8], expected_url: 
           × (jws.verdict body.now expected_url.now (K-KeyLookup.accounts keys.now) (K-KeyLookup.expects keys.now) ≡ Ok (c, k))
           × (jws.decode body.now ≡ Some (j.0, j.1))
           × (j.0.1 ≡ expected_url.now)
-          × (j.2 ≡ length log.old.entries)
+          × (j.2 ≡ length log.old.entries) × (length log.old.entries < st.LOG_LIMIT)
           × (log.new.entries ≡ log.old.entries ++ [ jws.jws_entry k (jws.signing_input body.now) (jws.sig body.now) true ])
     }
 {

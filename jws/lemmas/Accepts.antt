@@ -1,0 +1,112 @@
+-- How an accepted verdict refines INTERFACES.md's `JwsVerified` invariant (Astra's conformance
+-- review C-R2, finding 5): an accepted verdict means `check` accepted the very body (so
+-- `Accepts body`), the received header's `alg` is the string ML-DSA-65 (R6), the header's url is
+-- the expected one, and the key is the one the header selects (the jwk's on a jwk route, the
+-- account's for the kid otherwise).
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, false, true, ℕ, ◌≡◌, refl
+from std.Option use none-ne-some
+from std.Path use ap, sym, ◌∙◌
+from Rattle.jose_jws.types use
+    AccountDoesNotExist, BadPublicKey, BadSignatureAlgorithm, Jwk, KeyRef, Kid, Refusal,
+    Unreadable, WrongKeyForm, WrongUrl
+from Rattle.jose_jws.specs.Jws use
+    Accepts, Checked, Fields, alg_ok, check, decode, jwk_ok, read_protected, resolve, shape, verdict
+from Rattle.jose_json.specs.Rfc8259 use same
+
+-- The key that a header selects, for a route that expects a jwk exactly when `x`.
+abbrev pub selected : KeyRef → (List ℕ → Option (List ℕ)) → Bool → Option (List ℕ)
+selected (Jwk pk) a x = cond x (Some pk) None
+selected (Kid i) a x = cond x None (a i)
+
+resolved-at : (c' c : Checked) (k : List ℕ) (o : Result (List ℕ) Refusal)
+    → ◌≡◌ {A = Result (Checked × List ℕ) Refusal} (elim o [ Err e ↦ Err e | Ok k' ↦ Ok (c', k') ]) (Ok (c, k))
+    → c' ≡ c
+resolved-at c' c k (Err e) h = absurd (grind h)
+resolved-at c' c k (Ok k') h = ap (λ r. elim r [ Ok p ↦ p.0 | Err w ↦ c' ]) h
+
+resolved-key : (c' c : Checked) (k : List ℕ) (o : Result (List ℕ) Refusal)
+    → ◌≡◌ {A = Result (Checked × List ℕ) Refusal} (elim o [ Err e ↦ Err e | Ok k' ↦ Ok (c', k') ]) (Ok (c, k))
+    → o ≡ Ok k
+resolved-key c' c k (Err e) h = absurd (grind h)
+resolved-key c' c k (Ok k') h = ap Ok (ap (λ r. elim r [ Ok p ↦ p.1 | Err w ↦ k' ]) h)
+
+verdict-at : (o : Result Checked Refusal) (u : List ℕ) (a : List ℕ → Option (List ℕ)) (x : Bool)
+    (c : Checked) (k : List ℕ)
+    → ◌≡◌ {A = Result (Checked × List ℕ) Refusal}
+        (elim o [ Err e ↦ Err e | Ok c' ↦ elim (resolve c' u a x) [ Err e ↦ Err e | Ok k' ↦ Ok (c', k') ] ])
+        (Ok (c, k))
+    → (o ≡ Ok c) × (resolve c u a x ≡ Ok k)
+verdict-at (Err e) u a x c k h = absurd (grind h)
+verdict-at (Ok c') u a x c k h =
+    let same-c : c' ≡ c = resolved-at c' c k (resolve c' u a x) h in
+    let res : resolve c' u a x ≡ Ok k = resolved-key c' c k (resolve c' u a x) h in
+    (ap Ok same-c, ap (λ d. resolve d u a x) (sym same-c) ∙ res)
+
+-- An accepted verdict: `check` accepted the body with that result, and `resolve` gave that key.
+pub verdict-parts : (b u : List ℕ) (a : List ℕ → Option (List ℕ)) (x : Bool) (c : Checked) (k : List ℕ)
+    → ◌≡◌ {A = Result (Checked × List ℕ) Refusal} (verdict b u a x) (Ok (c, k))
+    → (check b ≡ Ok c) × (resolve c u a x ≡ Ok k)
+verdict-parts b u a x c k h = verdict-at (check b) u a x c k h
+
+-- What `check` accepts, `decode` gives: the body is in the profile.
+pub check-accepts : (b : List ℕ) (c : Checked) → check b ≡ Ok c → (decode b ≡ Some (c.0, c.1)) × Accepts b
+check-accepts b c e =
+    let d : decode b ≡ Some (c.0, c.1) = ap (λ o. elim o [ Ok y ↦ Some (y.0, y.1) | Err w ↦ None ]) e in
+    (d, λ n. none-ne-some (c.0, c.1) (sym n ∙ d))
+
+alg-true : (a j : Bool) (s : Result Checked Refusal) (c : Checked)
+    → cond a (cond j s (Err BadPublicKey)) (Err BadSignatureAlgorithm) ≡ Ok c → a ≡ true
+alg-true true j s c e = refl
+alg-true false j s c e = absurd (grind e)
+
+alg-at : (o : Option (List ℕ × Fields × Fields)) (c : Checked)
+    → elim o [
+          None ↦ Err Unreadable
+        | Some r ↦ cond (alg_ok r.2) (cond (jwk_ok r.2) (shape r) (Err BadPublicKey)) (Err BadSignatureAlgorithm)
+        ]
+      ≡ Ok c
+    → (r : List ℕ × Fields × Fields) × (o ≡ Some r) × (alg_ok r.2 ≡ true)
+alg-at None c e = absurd (grind e)
+alg-at (Some r) c e = (r, refl, alg-true (alg_ok r.2) (jwk_ok r.2) (shape r) c e)
+
+-- What `check` accepts has a protected header whose `alg` is the string ML-DSA-65 (R6).
+pub check-alg : (b : List ℕ) (c : Checked) → check b ≡ Ok c
+    → (r : List ℕ × Fields × Fields) × (read_protected b ≡ Some r) × (alg_ok r.2 ≡ true)
+check-alg b c e = alg-at (read_protected b) c e
+
+form-key : (kr : KeyRef) (a : List ℕ → Option (List ℕ)) (x : Bool) (k : List ℕ)
+    → elim kr [
+          Jwk pk ↦ cond x (Ok pk) (Err WrongKeyForm)
+        | Kid i ↦ cond x (Err WrongKeyForm) (elim (a i) [ None ↦ Err AccountDoesNotExist | Some k' ↦ Ok k' ])
+        ]
+      ≡ Ok k
+    → selected kr a x ≡ Some k
+form-key (Jwk pk) a true k e = ap (λ r. elim r [ Ok y ↦ Some y | Err w ↦ None ]) e
+form-key (Jwk pk) a false k e = absurd (grind e)
+form-key (Kid i) a true k e = absurd (grind e)
+form-key (Kid i) a false k e = kid-key (a i) k e
+  where
+    kid-key : (o : Option (List ℕ)) (k : List ℕ)
+        → elim o [ None ↦ Err AccountDoesNotExist | Some k' ↦ Ok k' ] ≡ Ok k → o ≡ Some k
+    kid-key None k e = absurd (grind e)
+    kid-key (Some k') k e = ap (λ r. elim r [ Ok y ↦ Some y | Err w ↦ None ]) e
+
+url-key : (s : Bool) (kr : KeyRef) (a : List ℕ → Option (List ℕ)) (x : Bool) (k : List ℕ)
+    → cond s
+        (elim kr [
+            Jwk pk ↦ cond x (Ok pk) (Err WrongKeyForm)
+          | Kid i ↦ cond x (Err WrongKeyForm) (elim (a i) [ None ↦ Err AccountDoesNotExist | Some k' ↦ Ok k' ])
+          ])
+        (Err WrongUrl)
+      ≡ Ok k
+    → selected kr a x ≡ Some k
+url-key true kr a x k e = form-key kr a x k e
+url-key false kr a x k e = absurd (grind e)
+
+-- An accepted resolution's key is the one the header selects.
+pub resolve-key : (c : Checked) (u : List ℕ) (a : List ℕ → Option (List ℕ)) (x : Bool) (k : List ℕ)
+    → resolve c u a x ≡ Ok k → selected c.0.2 a x ≡ Some k
+resolve-key c u a x k e = url-key (same c.0.1 u) c.0.2 a x k e

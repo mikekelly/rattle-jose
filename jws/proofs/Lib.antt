@@ -20,4 +20,4 @@ verify_jws-returns-clause-ok g known j eq =
   let res : resolve c known.args.expected_url.now (g.K-KeyLookup.accounts known.args.keys.now) (g.K-KeyLookup.expects known.args.keys.now) ≡ Ok k
     = grind (known.resolve.ensures.value, known.in-Ok-resolve.is, known.fields_of-c.is) in
   (k, c, grind (chk, res), grind (chk, eq, known.fields_of-c.is), grind only (resolve-url c known.args.expected_url.now (g.K-KeyLookup.accounts known.args.keys.now) (g.K-KeyLookup.expects known.args.keys.now) k res, eq, known.fields_of-c.is),
-   grind (eq, known.len-entry.ensures), grind (chk, known.verify_jws-ok.ensures, known.if-not-ok.is, known.sig65-signature.ensures.value, known.fields_of-c.is, known.len-entry.ensures))
+   grind (eq, known.len-entry.ensures), grind, grind (chk, known.verify_jws-ok.ensures, known.if-not-ok.is, known.sig65-signature.ensures.value, known.fields_of-c.is, known.len-entry.ensures))
