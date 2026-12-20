@@ -1,0 +1,103 @@
+//! The driver's base64 and PEM commands, over `jose_b64` and `jose_pem`. Every input is hex
+//! (`-` for no bytes), since a text to decode may hold any byte; output is lowercase.
+//!
+//! - `b64urlenc HEX`, `b64stdenc HEX`: the unpadded base64url, or padded standard base64,
+//!   encoding of the bytes HEX, as text (`-` if empty).
+//! - `b64urldec HEX`, `b64stddec HEX`: the bytes that the text HEX decodes to, in hex (`-` if
+//!   none), or `invalid` if the text is not canonical in that form.
+//! - `pemenc HEX`: the CERTIFICATE message of the DER HEX, in hex.
+//! - `pemdec HEX`: the DERs of the strict-LF CERTIFICATE chain HEX, each in hex, separated by
+//!   single spaces, or `invalid`.
+
+use crate::text;
+use crate::Reply;
+
+/// Appends `bytes` as they are.
+fn push_all(out: &mut Vec<u8>, bytes: &[u8]) {
+    for &b in bytes {
+        out.push(b);
+    }
+}
+
+/// Appends `bytes` in hex, or `-` if there are none.
+fn push_hex_or_dash(out: &mut Vec<u8>, bytes: &[u8]) {
+    if bytes.len() == 0 {
+        out.push(b'-');
+    } else {
+        text::push_hex(out, bytes);
+    }
+}
+
+/// The answer to a request whose fields (split by single spaces) are `fields`.
+pub fn answer(fields: &[Vec<u8>]) -> Reply {
+    if fields.len() == 0 {
+        return Reply::NotMine;
+    }
+    let name = fields[0].as_slice();
+    let kind: u8 = if text::same(name, b"b64urlenc") {
+        1
+    } else if text::same(name, b"b64urldec") {
+        2
+    } else if text::same(name, b"b64stdenc") {
+        3
+    } else if text::same(name, b"b64stddec") {
+        4
+    } else if text::same(name, b"pemenc") {
+        5
+    } else if text::same(name, b"pemdec") {
+        6
+    } else {
+        0
+    };
+    if kind == 0 {
+        return Reply::NotMine;
+    }
+    if fields.len() != 2 {
+        return Reply::Malformed;
+    }
+    let input = match text::field(fields[1].as_slice()) {
+        Some(bytes) => bytes,
+        None => return Reply::Malformed,
+    };
+    let mut out = Vec::new();
+    if kind == 1 || kind == 3 {
+        let encoded = if kind == 1 {
+            jose_b64::encode_url(input.as_slice())
+        } else {
+            jose_b64::encode_std(input.as_slice())
+        };
+        if encoded.len() == 0 {
+            out.push(b'-');
+        } else {
+            push_all(&mut out, encoded.as_slice());
+        }
+    } else if kind == 2 || kind == 4 {
+        let decoded = if kind == 2 {
+            jose_b64::decode_url(input.as_slice())
+        } else {
+            jose_b64::decode_std(input.as_slice())
+        };
+        match decoded {
+            None => push_all(&mut out, b"invalid"),
+            Some(bytes) => push_hex_or_dash(&mut out, bytes.as_slice()),
+        }
+    } else if kind == 5 {
+        let message = jose_pem::encode_cert(input.as_slice());
+        push_hex_or_dash(&mut out, message.as_slice());
+    } else {
+        match jose_pem::decode_chain(input.as_slice()) {
+            None => push_all(&mut out, b"invalid"),
+            Some(ders) => {
+                let mut first = true;
+                for d in &ders {
+                    if !first {
+                        out.push(b' ');
+                    }
+                    first = false;
+                    push_hex_or_dash(&mut out, d.as_slice());
+                }
+            }
+        }
+    }
+    Reply::Line(out)
+}
