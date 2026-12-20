@@ -2,3 +2,4 @@ bazel-*
 user.bazelrc
 /vm/out/
 __pycache__/
+tasks/
