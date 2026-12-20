@@ -3,7 +3,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.jose_json.crate.given use
     copy-given, multi-given, same-given, seen_has-given, skip_ws-given, string-given, value-given,
-    within_values-given, word-given
+    within_values-given, word-given, write_text-given
 use Rattle.jose_json.crate.given as given
 use Rattle.jose_json.specs.Rfc8259 as json
 use Rattle.jose_json.specs.Code as code
@@ -76,4 +76,9 @@ word = record {
 abbrev pub within_values {𝓁} : within_values-given {𝓁, _}
 within_values = record {
   loop-e = λ now. (now.n ≤ 64) × (now.n + json.values now.e-iterator ≡ json.values now.es.now);
+}
+
+abbrev pub write_text {𝓁} : write_text-given {𝓁, _}
+write_text = record {
+  loop-c = λ now. now.out ++ json.write_body now.c-iterator ++ [ 34 ] ≡ json.write_text now.s.now;
 }

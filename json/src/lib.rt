@@ -59,6 +59,48 @@ pub fn parse(input: &[u8]) -> Option<Vec<Event>>
     }
 }
 
+/// The JSON string whose value is the bytes `s`, with minimal escaping: `"` and `\\` after a
+/// backslash, bytes below 0x20 as `\\u00XX` (lowercase hex), every other byte as it is. For
+/// `s` well-formed UTF-8 of at most `MAX_STRING` bytes, `parse` reads it back as `[Text(s)]`
+/// (tested; see docs/PROOFS.md).
+pub fn write_text(s: &[u8]) -> Vec<u8>
+    ensures { result ≡ json.write_text s.now }
+{
+    let mut out: Vec<u8> = Vec::new();
+    out.push(34);
+    for &c in s {
+        if c == 34 {
+            out.push(92);
+            out.push(34);
+        } else if c == 92 {
+            out.push(92);
+            out.push(92);
+        } else if c < 32 {
+            out.push(92);
+            out.push(117);
+            out.push(48);
+            out.push(48);
+            out.push(hex_digit(c / 16));
+            out.push(hex_digit(c % 16));
+        } else {
+            out.push(c);
+        }
+    }
+    out.push(34);
+    out
+}
+
+fn hex_digit(v: u8) -> u8
+    requires { v < 16 }
+    ensures { result ≡ json.hex_digit v }
+{
+    if v < 10 {
+        48 + v
+    } else {
+        87 + v
+    }
+}
+
 // ---- Bytes
 
 fn is_ws(c: u8) -> bool

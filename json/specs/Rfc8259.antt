@@ -343,3 +343,25 @@ parse xs =
         | c ∷ rest ↦ None
         ]
     ]
+
+-- ---- Writing a string
+
+-- A lowercase hexadecimal digit of value `v` (below 16).
+abbrev pub hex_digit : ℕ → ℕ
+hex_digit v = cond (ltb v 10) (48 + v) (87 + v)
+
+-- A byte of a string's value as JSON text, with minimal escaping (§7): `"` and `\` after a
+-- backslash, a byte below 20 as `\u00XX`, any other byte as it is.
+abbrev pub escaped : ℕ → List ℕ
+escaped c =
+  cond (eqb c 34) [ 92, 34 ]
+    (cond (eqb c 92) [ 92, 92 ]
+      (cond (ltb c 32) [ 92, 117, 48, 48, hex_digit (c / 16), hex_digit (c % 16) ] [ c ]))
+
+abbrev pub write_body : List ℕ → List ℕ
+write_body [] = []
+write_body (c ∷ s) = escaped c ++ write_body s
+
+-- The JSON string whose value is the bytes `s`.
+abbrev pub write_text : List ℕ → List ℕ
+write_text s = 34 ∷ (write_body s ++ [ 34 ])
