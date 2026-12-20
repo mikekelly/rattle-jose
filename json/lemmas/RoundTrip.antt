@@ -1,0 +1,145 @@
+-- The round trip of `write_text` through the twin's parser: the JSON string written for
+-- well-formed UTF-8 bytes `s` of at most `max_string` bytes is read back as exactly `s`.
+
+from Rattle.jose_json.specs.Rfc8259 use
+    char, chars, close, escape, escaped, hex_digit, hex_value, is_hex, max_string, multi, parse,
+    second_ok, tails, utf8_chars, utf8_ok, width, write_body, write_text
+from Rattle.jose_json.types use Text
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, ltb, true, ℕ, ◌&&◌, ◌++◌,
+    ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌<◌, refl, inl, inr, ◌⊎◌
+from native.Bool use eq_of_all_below, of_all_below
+from std.List use append-nil, append_assoc
+from native.List use length-append
+from std.Path use ap, sym, ◌∙◌
+
+-- ---- Escapes of control bytes, checked by computation for each byte below 32
+
+ctl-hex-high : (a : ℕ) → a < 32 → is_hex (hex_digit (a / 16)) ≡ true
+ctl-hex-high a h = of_all_below 32 (λ k. is_hex (hex_digit (k / 16))) refl a h
+
+ctl-hex-low : (a : ℕ) → a < 32 → is_hex (hex_digit (a % 16)) ≡ true
+ctl-hex-low a h = of_all_below 32 (λ k. is_hex (hex_digit (k % 16))) refl a h
+
+ctl-value : (a : ℕ) → a < 32
+  → hex_value 48 * 4096 + hex_value 48 * 256 + hex_value (hex_digit (a / 16)) * 16 + hex_value (hex_digit (a % 16)) ≡ a
+ctl-value a h =
+  eq_of_all_below 32
+    (λ k. hex_value 48 * 4096 + hex_value 48 * 256 + hex_value (hex_digit (k / 16)) * 16 + hex_value (hex_digit (k % 16)))
+    (λ k. k) refl a h
+
+pub char-ctl : (a : ℕ) (x : List ℕ) → a < 32
+  → char 92 (117 ∷ 48 ∷ 48 ∷ hex_digit (a / 16) ∷ hex_digit (a % 16) ∷ x) ≡ Some ([ a ], x)
+char-ctl a x h = grind (ctl-hex-high a h, ctl-hex-low a h, ctl-value a h)
+
+-- ---- One byte of `write_body` below 80 is read back as that byte
+
+pub chars-escaped : (f : ℕ) (out x : List ℕ) (a : ℕ) → a < 128
+  → chars (suc f) out (escaped a ++ x) ≡ chars f (out ++ [ a ]) x
+chars-escaped f out x a h = grind (char-ctl a x)
+
+-- ---- Continuation bytes and longer sequences are written as they are
+
+tails-write-step : (k c : ℕ) (r u t' y : List ℕ)
+  → ((p q : List ℕ) → tails k r ≡ Some (p, q) → tails k (write_body r ++ y) ≡ Some (p, write_body q ++ y))
+  → (o : Option (List ℕ × List ℕ)) → tails k r ≡ o
+  → tails (suc k) (c ∷ r) ≡ Some (u, t') → tails (suc k) (write_body (c ∷ r) ++ y) ≡ Some (u, write_body t' ++ y)
+tails-write-step k c r u t' y ih None e h = grind (e, h)
+tails-write-step k c r u t' y ih (Some p) e h = grind (e, h, ih p.0 p.1 e, append_assoc)
+
+pub tails-write : (k : ℕ) (t u t' y : List ℕ) → tails k t ≡ Some (u, t')
+  → tails k (write_body t ++ y) ≡ Some (u, write_body t' ++ y)
+tails-write zero t u t' y h = grind (h)
+tails-write (suc k) [] u t' y h = grind (h)
+tails-write (suc k) (c ∷ r) u t' y h =
+  tails-write-step k c r u t' y (λ p q e. tails-write k r p q y e) (tails k r) refl h
+
+pub tails-split : (k : ℕ) (t u t' : List ℕ) → tails k t ≡ Some (u, t') → (t ≡ u ++ t') × (length u ≡ k)
+tails-split zero t u t' h = grind (h)
+tails-split (suc k) [] u t' h = grind (h)
+tails-split (suc k) (c ∷ r) u t' h = split (λ p q e. tails-split k r p q e) (tails k r) refl
+  where
+    split : ((p q : List ℕ) → tails k r ≡ Some (p, q) → (r ≡ p ++ q) × (length p ≡ k))
+      → (o : Option (List ℕ × List ℕ)) → tails k r ≡ o → (c ∷ r ≡ u ++ t') × (length u ≡ suc k)
+    split ih None e = grind (e, h)
+    split ih (Some p) e = grind (e, h, ih p.0 p.1 e)
+
+multi-write-step : (a b : ℕ) (t q r' y : List ℕ) (o : Option (List ℕ × List ℕ)) → tails (width a - 2) t ≡ o
+  → multi a (b ∷ t) ≡ Some (q, r') → multi a (write_body (b ∷ t) ++ y) ≡ Some (q, write_body r' ++ y)
+multi-write-step a b t q r' y None e h = grind (e, h)
+multi-write-step a b t q r' y (Some p) e h = grind (e, h, tails-write (width a - 2) t p.0 p.1 y e, append_assoc)
+
+pub multi-write : (a : ℕ) (r q r' y : List ℕ) → multi a r ≡ Some (q, r')
+  → multi a (write_body r ++ y) ≡ Some (q, write_body r' ++ y)
+multi-write a [] q r' y h = grind (h)
+multi-write a (b ∷ t) q r' y h = multi-write-step a b t q r' y (tails (width a - 2) t) refl h
+
+multi-split-step : (a b : ℕ) (t q r' : List ℕ) (o : Option (List ℕ × List ℕ)) → tails (width a - 2) t ≡ o
+  → multi a (b ∷ t) ≡ Some (q, r') → (a ∷ b ∷ t ≡ q ++ r') × (2 ≤ length q)
+multi-split-step a b t q r' None e h = grind (e, h)
+multi-split-step a b t q r' (Some p) e h = grind (e, h, tails-split (width a - 2) t p.0 p.1 e)
+
+pub multi-split : (a : ℕ) (r q r' : List ℕ) → multi a r ≡ Some (q, r') → (a ∷ r ≡ q ++ r') × (2 ≤ length q)
+multi-split a [] q r' h = grind (h)
+multi-split a (b ∷ t) q r' h = multi-split-step a b t q r' (tails (width a - 2) t) refl h
+
+-- ---- The string body
+
+chars-close : (f : ℕ) (out rest : List ℕ) → chars f out (34 ∷ rest) ≡ close out rest
+chars-close zero out rest = refl
+chars-close (suc f) out rest = refl
+
+high-step : (n f : ℕ) (out rest : List ℕ) (a : ℕ) (r : List ℕ)
+  → ((out' s' : List ℕ) → utf8_chars n s' ≡ true → length s' ≤ f
+      → chars f out' (write_body s' ++ 34 ∷ rest) ≡ close (out' ++ s') rest)
+  → 128 ≤ a → (o : Option (List ℕ × List ℕ)) → multi a r ≡ o
+  → utf8_chars (suc n) (a ∷ r) ≡ true → length (a ∷ r) ≤ suc f
+  → chars (suc f) out (write_body (a ∷ r) ++ 34 ∷ rest) ≡ close (out ++ (a ∷ r)) rest
+high-step n f out rest a r ih ge None e h l = grind (h, e, ge)
+high-step n f out rest a r ih ge (Some p) e h l =
+  let h' : utf8_chars n p.1 ≡ true = grind (h, e, ge) in
+  let sp = multi-split a r p.0 p.1 e in
+  let mw : multi a (write_body r ++ 34 ∷ rest) ≡ Some (p.0, write_body p.1 ++ 34 ∷ rest) =
+    multi-write a r p.0 p.1 (34 ∷ rest) e in
+  let lp : length p.1 ≤ f = grind (sp.0, sp.1, l, length-append) in
+  let e1 : write_body (a ∷ r) ++ 34 ∷ rest ≡ a ∷ (write_body r ++ 34 ∷ rest) = grind (ge) in
+  let step : chars (suc f) out (a ∷ (write_body r ++ 34 ∷ rest)) ≡ chars f (out ++ p.0) (write_body p.1 ++ 34 ∷ rest) =
+    grind (mw, ge) in
+  rw e1 (step ∙ ih (out ++ p.0) p.1 h' lp ∙ ap (λ o. close o rest) (append_assoc out p.0 p.1 ∙ ap (λ t. out ++ t) (sym sp.0)))
+
+low-step : (n f : ℕ) (out rest : List ℕ) (a : ℕ) (r : List ℕ)
+  → ((out' s' : List ℕ) → utf8_chars n s' ≡ true → length s' ≤ f
+      → chars f out' (write_body s' ++ 34 ∷ rest) ≡ close (out' ++ s') rest)
+  → a < 128 → utf8_chars (suc n) (a ∷ r) ≡ true → length (a ∷ r) ≤ suc f
+  → chars (suc f) out (write_body (a ∷ r) ++ 34 ∷ rest) ≡ close (out ++ (a ∷ r)) rest
+low-step n f out rest a r ih lt h l =
+  let h' : utf8_chars n r ≡ true = grind (h, lt) in
+  let lr : length r ≤ f = grind (l) in
+  let e1 : write_body (a ∷ r) ++ 34 ∷ rest ≡ escaped a ++ (write_body r ++ 34 ∷ rest) =
+    append_assoc (escaped a) (write_body r) (34 ∷ rest) in
+  rw e1 (chars-escaped f out (write_body r ++ 34 ∷ rest) a lt ∙ ih (out ++ [ a ]) r h' lr
+    ∙ ap (λ o. close o rest) (append_assoc out [ a ] r))
+
+pub chars-write : (n f : ℕ) (out s rest : List ℕ) → utf8_chars n s ≡ true → length s ≤ f
+  → chars f out (write_body s ++ 34 ∷ rest) ≡ close (out ++ s) rest
+chars-write zero f out [] rest h l = chars-close f out rest ∙ ap (λ o. close o rest) (sym (append-nil out))
+chars-write zero f out (a ∷ r) rest h l = grind (h)
+chars-write (suc n) f out [] rest h l = chars-close f out rest ∙ ap (λ o. close o rest) (sym (append-nil out))
+chars-write (suc n) zero out (a ∷ r) rest h l = grind (l)
+chars-write (suc n) (suc f) out (a ∷ r) rest h l =
+  let ih = λ (out' s' : List ℕ) (h1 : utf8_chars n s' ≡ true) (l1 : length s' ≤ f). chars-write n f out' s' rest h1 l1 in
+  let cases : (a < 128) ⊎ (128 ≤ a) = omega in
+  elim cases [
+      inl lt ↦ low-step n f out rest a r ih lt h l
+    | inr ge ↦ high-step n f out rest a r ih ge (multi a r) refl h l
+    ]
+
+-- ---- The theorem
+
+pub write_text-parse : (s : List ℕ) → utf8_ok s ≡ true → length s ≤ max_string
+  → parse (write_text s) ≡ Some [ Text s ]
+write_text-parse s h l =
+  let c : chars max_string [] (write_body s ++ 34 ∷ []) ≡ close ([] ++ s) [] =
+    chars-write (length s) max_string [] s [] h l in
+  grind (c, l)

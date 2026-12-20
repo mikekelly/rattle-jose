@@ -365,3 +365,16 @@ write_body (c ∷ s) = escaped c ++ write_body s
 -- The JSON string whose value is the bytes `s`.
 abbrev pub write_text : List ℕ → List ℕ
 write_text s = 34 ∷ (write_body s ++ [ 34 ])
+
+-- RFC 3629 §4: `s` is well-formed UTF-8, a sequence of UTF8-char (at most `n` of them); the
+-- sequences of two to four bytes are those that `multi` reads. This is the hypothesis of the
+-- round trip `parse (write_text s) ≡ Some [ Text s ]` (lemmas/RoundTrip.antt).
+abbrev pub utf8_chars : ℕ → List ℕ → Bool
+utf8_chars zero [] = true
+utf8_chars zero (a ∷ r) = false
+utf8_chars (suc n) [] = true
+utf8_chars (suc n) (a ∷ r) =
+  cond (ltb a 128) (utf8_chars n r) (elim (multi a r) [ None ↦ false | Some p ↦ utf8_chars n p.1 ])
+
+abbrev pub utf8_ok : List ℕ → Bool
+utf8_ok s = utf8_chars (length s) s

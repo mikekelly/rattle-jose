@@ -61,8 +61,9 @@ pub fn parse(input: &[u8]) -> Option<Vec<Event>>
 
 /// The JSON string whose value is the bytes `s`, with minimal escaping: `"` and `\\` after a
 /// backslash, bytes below 0x20 as `\\u00XX` (lowercase hex), every other byte as it is. For
-/// `s` well-formed UTF-8 of at most `MAX_STRING` bytes, `parse` reads it back as `[Text(s)]`
-/// (tested; see docs/PROOFS.md).
+/// `s` well-formed UTF-8 of at most `MAX_STRING` bytes, `parse` reads it back as `[Text(s)]`:
+/// the twin's theorem `write_text-parse` (lemmas/RoundTrip.antt), which with the two
+/// contracts gives `parse(&write_text(s)) == Some(vec![Event::Text(s)])`.
 pub fn write_text(s: &[u8]) -> Vec<u8>
     ensures { result ≡ json.write_text s.now }
 {

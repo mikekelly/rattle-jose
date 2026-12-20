@@ -1,2 +1,3 @@
--- Facts about the twin, in lemmas/: its known answers.
+-- Facts about the twin, in lemmas/: its known answers, and the round trip of write_text.
 pub mod Kats
+pub mod RoundTrip
