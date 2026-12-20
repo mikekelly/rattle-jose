@@ -1,0 +1,52 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.jose_pem.crate.given use encode_chain-given, filled-given, parse-given, push_lines-given, same-given
+from Rattle.jose_pem.crate.proofs.Steps use prepend
+use Rattle.jose_pem.specs.Rfc7468 as pem
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+
+-- What is written, followed by the wrapping of what is left from column col, is the wrapping.
+abbrev pub push_lines {𝓁} : push_lines-given {𝓁, _}
+push_lines = record {
+  loop-c = λ now. (now.col < 64)
+    × (now.out.old ++ pem.wrap now.col now.c-iterator ≡ now.args.out.old ++ pem.lines now.args.s.now);
+}
+
+-- The DERs read so far, before what the twin reads from what is left with the fuel left.
+abbrev pub parse {𝓁} : parse-given {𝓁, _}
+parse = record {
+  loop-i = λ now. (now.i ≤ now.n) × (now.n ≡ length now.text.now)
+    × (pem.parse now.text.now ≡ prepend now.ders (pem.parse_f now.fuel (drop now.i now.text.now)));
+  loop-i-measure = λ now. now.fuel;
+  loop-j = λ now. (now.i < now.n) × (now.j ≤ now.n) × (now.n ≡ length now.text.now)
+    × (pem.parse now.text.now ≡ prepend now.ders (pem.parse_f (suc now.fuel) (drop now.i now.text.now)))
+    × (pem.body (drop 28 (drop now.i now.text.now))
+         ≡ (now.acc ++ (pem.body (drop now.j now.text.now)).0, (pem.body (drop now.j now.text.now)).1));
+  loop-j-measure = λ now. now.n - now.j;
+}
+
+abbrev pub same {𝓁} : same-given {𝓁, _}
+same = record {
+  loop-k = λ now. (now.k ≤ length now.a.now) × (length now.a.now ≡ length now.b.now)
+    × (pem.same now.a.now now.b.now ≡ pem.same (drop now.k now.a.now) (drop now.k now.b.now));
+  loop-k-measure = λ now. length now.a - now.k;
+}
+
+abbrev pub filled {𝓁} : filled-given {𝓁, _}
+filled = record {
+  loop-k = λ now. (now.k ≤ length now.ders.now) × (0 < length now.ders.now)
+    × (pem.filled now.ders.now ≡ pem.all_full (drop now.k now.ders.now));
+  loop-k-measure = λ now. length now.ders - now.k;
+}
+
+abbrev pub encode_chain {𝓁} : encode_chain-given {𝓁, _}
+encode_chain = record {
+  loop-k = λ now. (now.k ≤ length now.ders.now)
+    × (now.out ++ pem.encode_chain (drop now.k now.ders.now) ≡ pem.encode_chain now.ders.now);
+  loop-k-measure = λ now. length now.ders - now.k;
+}

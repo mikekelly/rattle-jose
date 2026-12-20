@@ -1,0 +1,33 @@
+-- Definitions the code's loops are stated with, and facts about the twin that they need.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from native.List use drop-eq-get_or-cons, drop_of_length-le, get_elem?, get_or, lengths
+from std.List use append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+from Rattle.jose_pem.specs.Rfc7468 use cons_der, same
+
+-- The DERs read so far, before those still to be read (if those are there).
+abbrev pub prepend : List (List ℕ) → Option (List (List ℕ)) → Option (List (List ℕ))
+prepend p None = None
+prepend p (Some r) = Some (p ++ r)
+
+pub prepend-cons : (p : List (List ℕ)) (d : List ℕ) (o : Option (List (List ℕ)))
+    → prepend p (cons_der (Some d) o) ≡ prepend (p ++ [ d ]) o
+prepend-cons p d None = refl
+prepend-cons p d (Some r) = ap Some (sym (append_assoc p [ d ] r))
+
+pub prepend-none : (p : List (List ℕ)) (o : Option (List (List ℕ))) → prepend p (cons_der None o) ≡ None
+prepend-none p o = refl
+
+-- Lists of different lengths are not the same.
+pub same-ne : (a b : List ℕ) → (length a ≡ length b → ⊥) → same a b ≡ false
+same-ne [] [] h = absurd (h refl)
+same-ne [] (y ∷ q) h = refl
+same-ne (x ∷ r) [] h = refl
+same-ne (x ∷ r) (y ∷ q) h =
+    let ih = same-ne r q (λ e. h (grind (lengths, e))) in
+    grind (ih)

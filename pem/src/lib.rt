@@ -28,6 +28,13 @@ fn push_lines(out: &mut Vec<u8>, s: &[u8])
     }
 }
 
+/// Appends the bytes of `s`.
+fn push_all(out: &mut Vec<u8>, s: &[u8])
+    ensures { out.new ≡ out.old ++ s.now }
+{
+    out.extend_from_slice(s);
+}
+
 /// Appends the CERTIFICATE message of `der`.
 fn push_cert(out: &mut Vec<u8>, der: &[u8])
     ensures { out.new ≡ out.old ++ pem.encode_cert der.now }
@@ -40,10 +47,10 @@ fn push_cert(out: &mut Vec<u8>, der: &[u8])
         45u8, 45u8, 45u8, 45u8, 45u8, 69u8, 78u8, 68u8, 32u8, 67u8, 69u8, 82u8, 84u8, 73u8, 70u8,
         73u8, 67u8, 65u8, 84u8, 69u8, 45u8, 45u8, 45u8, 45u8, 45u8, 10u8,
     ];
-    out.extend_from_slice(&begin);
+    push_all(out, &begin);
     let text: Vec<u8> = jose_b64::encode_std(der);
     push_lines(out, &text);
-    out.extend_from_slice(&end);
+    push_all(out, &end);
 }
 
 /// The CERTIFICATE message of `der`: the BEGIN line, its padded base64 in lines of 64

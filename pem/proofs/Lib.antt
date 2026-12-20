@@ -1,8 +1,13 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
-from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Auto use with_elements
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+from native.List use drop-drop, drop_of_length-le
 from std.List use append-nil, append_assoc
 
-pub ruleset default_tactic = (auto, append-nil, append_assoc, drop_next)
+pub mod Steps
+
+from Rattle.jose_pem.crate.proofs.Steps use prepend-cons, prepend-none, same-ne
+
+pub ruleset default_tactic = (with_elements, append-nil, append_assoc, drop_next, drop-drop, drop_of_length-le, prepend-cons, prepend-none, same-ne)
