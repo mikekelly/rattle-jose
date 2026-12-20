@@ -1,0 +1,9 @@
+//! The driver's `sign` commands (stub: no command yet).
+
+use crate::Reply;
+
+/// The answer to a request whose fields (split by single spaces) are `fields`.
+pub fn answer(fields: &[Vec<u8>]) -> Reply {
+    let _ = fields;
+    Reply::NotMine
+}

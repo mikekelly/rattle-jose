@@ -1,0 +1,215 @@
+// The `text` module and the serving loop follow rattle-pki's cli/src/main.rt (MIT, Copyright (c)
+// 2026 Mike Kelly), which takes them from rattle-p384's and rattle-mlkem's drivers.
+
+//! The test driver of rattle-jose, as a proved program: it links every library crate of the
+//! repository into a whole program, whose executable Rattle's verdict proves to refine its MIR.
+//! Its own parsing and printing have no functional contract; the tests check them.
+//!
+//! Each line of input is one request and gets one line of output. Fields are separated by
+//! single spaces; byte strings are hex (either case in, lower case out), `-` for no bytes. The
+//! commands are documented in each area's module: `b64` (base64 and PEM), `json`, `jws`
+//! (verification, the protected nonce, signing, the thumbprint). A malformed request stops the
+//! driver with exit status 2; an input or output error (including a line that is not UTF-8)
+//! gives status 1.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod text {
+    /// The value of a hex digit.
+    pub fn hex_value(c: u8) -> Option<u8>
+        ensures { elim result [ Some v ↦ v < 16 | None ↦ ⊤ ] }
+    {
+        if c >= b'0' && c <= b'9' {
+            Some(c - b'0')
+        } else if c >= b'a' && c <= b'f' {
+            Some(c - b'a' + 10)
+        } else if c >= b'A' && c <= b'F' {
+            Some(c - b'A' + 10)
+        } else {
+            None
+        }
+    }
+
+    /// Bytes from hex digits, or `-` for no bytes.
+    pub fn field(text: &[u8]) -> Option<Vec<u8>> {
+        if same(text, b"-") {
+            return Some(Vec::new());
+        }
+        unhex(text)
+    }
+
+    /// Bytes from hex digits, two to a byte.
+    pub fn unhex(text: &[u8]) -> Option<Vec<u8>> {
+        let mut out = Vec::new();
+        if text.len() % 2 != 0 {
+            return None;
+        }
+        let mut i: usize = 0;
+        while i < text.len() {
+            let high = match hex_value(text[i]) {
+                Some(v) => v,
+                None => return None,
+            };
+            let low = match hex_value(text[i + 1]) {
+                Some(v) => v,
+                None => return None,
+            };
+            out.push(high * 16 + low);
+            i += 2;
+        }
+        Some(out)
+    }
+
+    fn digit(n: u8) -> u8
+        requires { n < 16 }
+    {
+        if n < 10 {
+            b'0' + n
+        } else {
+            b'a' + (n - 10)
+        }
+    }
+
+    /// Appends the bytes in hex.
+    pub fn push_hex(out: &mut Vec<u8>, bytes: &[u8]) {
+        for &b in bytes {
+            out.push(digit(b / 16));
+            out.push(digit(b % 16));
+        }
+    }
+
+    /// The pieces of `text` between each `sep`: one more than there are separators.
+    pub fn split(text: &[u8], sep: u8) -> Vec<Vec<u8>> {
+        let mut parts = Vec::new();
+        let mut part = Vec::new();
+        for &c in text {
+            if c == sep {
+                parts.push(part);
+                part = Vec::new();
+            } else {
+                part.push(c);
+            }
+        }
+        parts.push(part);
+        parts
+    }
+
+    /// A decimal number below 10^9.
+    pub fn number(text: &[u8]) -> Option<usize> {
+        if text.is_empty() {
+            return None;
+        }
+        let mut n: usize = 0;
+        for &c in text {
+            if c < b'0' || c > b'9' || n >= 100_000_000 {
+                return None;
+            }
+            n = n * 10 + (c - b'0') as usize;
+        }
+        Some(n)
+    }
+
+    pub fn same(a: &[u8], b: &[u8]) -> bool {
+        a == b
+    }
+
+    pub fn copied(bytes: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(bytes);
+        out
+    }
+}
+
+
+pub enum Reply {
+    NotMine,
+    Line(Vec<u8>),
+    Malformed,
+}
+
+mod b64;
+mod json;
+mod jws;
+mod sign;
+mod thumb;
+
+fn answer(line: &[u8]) -> Option<Vec<u8>> {
+    let mut t = line;
+    if !t.is_empty() && t[t.len() - 1] == b'\n' {
+        t = t.split_at(t.len() - 1).0;
+    }
+    if t.is_empty() {
+        return Some(Vec::new());
+    }
+    let fields = text::split(t, b' ');
+    match b64::answer(fields.as_slice()) {
+        Reply::NotMine => {}
+        reply => return finish(reply),
+    }
+    match json::answer(fields.as_slice()) {
+        Reply::NotMine => {}
+        reply => return finish(reply),
+    }
+    match thumb::answer(fields.as_slice()) {
+        Reply::NotMine => {}
+        reply => return finish(reply),
+    }
+    match sign::answer(fields.as_slice()) {
+        Reply::NotMine => {}
+        reply => return finish(reply),
+    }
+    finish(jws::answer(fields.as_slice()))
+}
+
+/// The line that a module's reply gives, or None to stop the driver.
+fn finish(reply: Reply) -> Option<Vec<u8>> {
+    match reply {
+        Reply::Line(mut out) => {
+            out.push(b'\n');
+            Some(out)
+        }
+        Reply::NotMine => None,
+        Reply::Malformed => None,
+    }
+}
+
+/// Standard input and output.
+mod serving {
+    use std::io::{self, BufWriter, Write};
+
+    /// Answers each line until the input ends. Ok(false) if a line was malformed.
+    #[unconfined]
+    #[partial]
+    pub fn serve() -> io::Result<bool> {
+        let input = io::stdin();
+        let mut output = BufWriter::new(io::stdout());
+        let mut line = String::new();
+        loop {
+            line.clear();
+            if input.read_line(&mut line)? == 0 {
+                break;
+            }
+            match super::answer(line.as_bytes()) {
+                Some(text) => output.write_all(text.as_slice())?,
+                None => {
+                    output.flush()?;
+                    return Ok(false);
+                }
+            }
+            output.flush()?;
+        }
+        output.flush()?;
+        Ok(true)
+    }
+}
+
+#[unconfined]
+#[partial]
+fn main() -> u8 {
+    match serving::serve() {
+        Ok(true) => 0,
+        Ok(false) => 2,
+        Err(_) => 1,
+    }
+}

@@ -1,0 +1,17 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+# The test driver, as a proved whole program with every library crate of the repository: its
+# verdict says that the executable refines the program's MIR. It reads requests on stdin and
+# prints answers (see src/main.rt and each area's module for the protocol).
+rattle_binary(
+    name = "josecli",
+    deps = [
+        "//b64:jose_b64",
+        "//json:jose_json",
+        "//pem:jose_pem",
+        "@rattle//library/std",
+        "@rattle_http_shared//rattle_http_shared",
+    ],
+    o3 = True,
+    whole_program = True,
+)
