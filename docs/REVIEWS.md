@@ -59,13 +59,13 @@ docs/HANDOFF.md.
 | 4 | Capacity equivalence only implicit | **Fixed** (`81073a3`): new `capacity` clause (`Passed V → full → LogFull`) and `length log.old.entries < LOG_LIMIT` in the `ok` and `bad` clauses. |
 | 5 | Frozen `JwsVerified` representation | **Fixed** (`81073a3`): twin lemmas `verdict-parts`, `check-accepts` (`Accepts body`), `check-alg` (the received `alg`), `resolve-key` (the selected key) in `jws/lemmas/Accepts.antt`; the C-note explains how F keeps the body witness (rattle-http `0da3bdb`). |
 | 6 | JWS KATs absent | **Fixed** (`0091183`, worker B): 47 `refl` KATs on the decision after decoding, including a positive AKP key and signature from RFC 9964's figures. |
-| 7 | Signing round trip overstated as tested | **Fixed**: the round trip is now **proved** (`76ce998`, worker J: `check-jwk`, `check-kid`, `read-back-*`), and worker S's tests feed real `jwssign` bodies into `jwsverify` (see S's commit in HANDOFF). |
-| 8 | Tests can silently become partial | **Fixed** by worker S: missing commands fatal, expected counts, all cases at both fills, `tests/protocol.py` added (see HANDOFF for the commit). |
+| 7 | Signing round trip overstated as tested | **Fixed**: the round trip is now **proved** (`76ce998`, worker J: `check-jwk`, `check-kid`, `read-back-*`), and worker S's tests feed real `jwssign` bodies into `jwsverify` (`cc7b29d`). |
+| 8 | Tests can silently become partial | **Fixed** by worker S: missing commands fatal, expected counts, all cases at both fills, `tests/protocol.py` added (`cc7b29d`). |
 | 9 | Random interop key mistaken for JSON | **Fixed** by worker S (`jwslib.header` takes raw keys and serialized JWKs separately). |
 | 10 | C-CR3 understates the RFC rules | **Fixed** (rattle-http `0da3bdb`): the RFCs *require* ignoring; D-J1 proposed with the serialization, header and key rules cited. |
 | 11 | Claims-table qualifications | **Fixed** (`86d7fd5`, `59a02e9`): the Reviewed row names this review; the signing row names O1, O2, H-WRAP-SIGN, H-MLDSA-SIGN; the driver row carries the backend theorem's qualification; `decode_url-bytes`, `decode_std-bytes`, `decode_chain-bytes` added (worker B); seed revisions recorded (worker S); SHA-2's non-status rows moved to "What is not claimed" (worker S, branch `sha256`). |
 | 12 | Original-byte verification sound | Noted; preserved by findings 4 and 5. F's obligations stand (C-note). |
-| 13 | Codecs conform; `lookup` gives the value, not provably the first index | Noted; `lookup`/`lookup_text` strengthened to the first match by worker J if landed (HANDOFF). |
+| 13 | Codecs conform; `lookup` gives the value, not provably the first index | **Fixed** (`2ed13d7`, worker J): `lookup`/`lookup_text` gain `first` and `none` clauses (the first member with the name; None exactly when no member has it). |
 | 14 | SHA-256 conforms | Noted; the C-note asks to promote H-SHA256 for the bounded one-shot contract. |
 | 15 | Interop and proposals appropriate | Noted; C-CR1 and C-CR2 await the orchestrator's ruling. |
 
