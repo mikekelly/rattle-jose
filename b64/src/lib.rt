@@ -1,9 +1,9 @@
 //! Canonical base64 (RFC 4648) for rattle-jose: unpadded base64url (§5), the form every JWS
 //! component takes (RFC 7515 §2), and padded standard base64 (§4), the form PEM carries
 //! (RFC 7468). Each decoder accepts exactly the canonical encodings: every character in the
-//! alphabet, the exact padding (none in url form) and zero unused bits. Scalar code, ported in
-//! shape from Verilith's `crates/text/src/base64/scalar.rs` (docs/PORTING.md), proved to compute
-//! the twin `specs/Rfc4648.antt`, whose exactness theorems are in `lemmas/Exact.antt`.
+//! alphabet, the exact padding (none in url form) and zero unused bits. Scalar code written for
+//! this crate (no donor file is ported: docs/PORTING.md), proved to compute the twin
+//! `specs/Rfc4648.antt`, whose exactness theorems are in `lemmas/Exact.antt`.
 
 #![targets("x86_64-linux")]
 #![total]
