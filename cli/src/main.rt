@@ -134,6 +134,7 @@ mod jws;
 mod sign;
 mod thumb;
 
+#[partial]
 fn answer(ids: &mut rattle_http_shared::sig::LogIds, line: &[u8]) -> Option<Vec<u8>> {
     let mut t = line;
     if !t.is_empty() && t[t.len() - 1] == b'\n' {
