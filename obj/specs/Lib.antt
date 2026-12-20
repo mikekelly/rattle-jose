@@ -1,3 +1,6 @@
--- The twin of an object's members over the event list (specs/Obj.antt).
+-- The twin of an object's members over the event list (specs/Obj.antt), and the words that tie
+-- the code's indices to it (specs/Code.antt).
 pub mod Obj
 pub use Rattle.jose_obj.specs.Obj as Obj
+pub mod Code
+pub use Rattle.jose_obj.specs.Code as Code

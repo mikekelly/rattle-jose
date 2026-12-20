@@ -142,6 +142,11 @@ members (suc f) acc (e ∷ es) =
         ]
     ]
 
+-- What `members` gave, if nothing follows the object's Close.
+abbrev pub whole : Option (List (List ℕ × Val) × List Event) → Option (List (List ℕ × Val))
+whole None = None
+whole (Some p) = elim p.1 [ [] ↦ Some p.0 | x ∷ xs ↦ None ]
+
 -- The members of the object whose events are exactly `es`, or None if `es` is not one object.
 abbrev pub object : List Event → Option (List (List ℕ × Val))
 object [] = None
@@ -149,10 +154,7 @@ object (e ∷ es) =
   elim (kind_of e) [
       zero ↦ None
     | suc k ↦ elim k [
-          zero ↦ elim (members (length es) [] es) [
-              None ↦ None
-            | Some p ↦ elim p.1 [ [] ↦ Some p.0 | x ∷ xs ↦ None ]
-            ]
+          zero ↦ whole (members (length es) [] es)
         | suc j ↦ None
         ]
     ]

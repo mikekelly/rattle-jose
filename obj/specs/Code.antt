@@ -1,0 +1,32 @@
+-- The words of the code's contracts, beside the twin: the code reads the events by index, where
+-- the twin reads lists; these say that the two agree. They decide nothing.
+
+from RattleGenerated.Prelude use List, None, Option, Some, drop, length, ℕ, ⊤, ◌<◌, ◌≤◌
+from native.List use get_elem?
+
+-- What a reader of `es` that stops at index `k` (or fails) gave.
+abbrev pub rest_at : {B : Type 0} → List B → Option ℕ → Option (List B)
+rest_at es None = None
+rest_at es (Some k) = Some (drop k es)
+
+-- The same, for a reader that returns what it read with the index.
+abbrev pub at_pair : {A B : Type 0} → List B → Option (A × ℕ) → Option (A × List B)
+at_pair es None = None
+at_pair es (Some p) = Some (p.0, drop p.1 es)
+
+abbrev pub fits : {B : Type 0} → List B → Option ℕ → Type 0
+fits es None = ⊤
+fits es (Some k) = k ≤ length es
+
+abbrev pub fits_pair : {A B : Type 0} → List B → Option (A × ℕ) → Type 0
+fits_pair es None = ⊤
+fits_pair es (Some p) = p.1 ≤ length es
+
+-- The second part of item `i` of `ms`, for an index that a search returned.
+abbrev pub second_at : {A C : Type 0} → List (A × C) → Option ℕ → Option C
+second_at ms None = None
+second_at ms (Some i) = elim (get_elem? ms i) [ None ↦ None | Some m ↦ Some m.1 ]
+
+abbrev pub below : {A : Type 0} → List A → Option ℕ → Type 0
+below ms None = ⊤
+below ms (Some i) = i < length ms
