@@ -442,7 +442,7 @@ fn value(input: &[u8], i: usize, d: usize, out: &mut Vec<Event>) -> Option<usize
         }
         let mut seen: Vec<Vec<u8>> = Vec::new();
         let mut k = MAX_MEMBERS;
-        loop {
+        'members: loop {
             if k == 0 {
                 return None;
             }
@@ -501,7 +501,7 @@ fn value(input: &[u8], i: usize, d: usize, out: &mut Vec<Event>) -> Option<usize
             return Some(j + 1);
         }
         let mut k = MAX_ITEMS;
-        loop {
+        'items: loop {
             if k == 0 {
                 return None;
             }

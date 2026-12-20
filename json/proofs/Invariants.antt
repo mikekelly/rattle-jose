@@ -1,0 +1,79 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.jose_json.crate.given use
+    copy-given, multi-given, same-given, seen_has-given, skip_ws-given, string-given, value-given,
+    within_values-given, word-given
+use Rattle.jose_json.crate.given as given
+use Rattle.jose_json.specs.Rfc8259 as json
+use Rattle.jose_json.specs.Code as code
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+
+abbrev pub skip_ws {𝓁} : skip_ws-given {𝓁, _}
+skip_ws = record {
+  loop-j = λ now. (now.j ≤ length now.input.now)
+    × (json.skip_ws (drop now.j now.input.now) ≡ json.skip_ws (drop now.i now.input.now));
+  loop-j-measure = λ now. length now.input - now.j;
+}
+
+abbrev pub string {𝓁} : string-given {𝓁, _}
+string = record {
+  loop-j = λ now. (now.j ≤ length now.input.now)
+    × (json.string (drop now.i now.input.now) ≡ json.chars now.n now.out (drop now.j now.input.now));
+  loop-j-measure = λ now. now.n;
+}
+
+abbrev pub multi {𝓁} : multi-given {𝓁, _}
+multi = record {
+  loop-m = λ now. (now.j ≤ length now.input.now)
+    × (code.into now.args.out.old (json.multi now.a (drop now.i now.input.now))
+       ≡ code.into now.out.old (json.tails now.m (drop now.j now.input.now)));
+  loop-m-measure = λ now. now.m;
+}
+
+abbrev pub same {𝓁} : same-given {𝓁, _}
+same = record {
+  loop-i = λ now. (length now.a.now ≡ length now.b.now) × (now.i ≤ length now.a.now)
+    × (json.same now.a.now now.b.now ≡ json.same (drop now.i now.a.now) (drop now.i now.b.now));
+  loop-i-measure = λ now. length now.a - now.i;
+}
+
+abbrev pub value-size {𝓁} : given.value-size-type {𝓁}
+value-size input i d out = d
+
+abbrev pub value {𝓁} : value-given {𝓁, _}
+value = record {
+  members = λ now. (now.j ≤ length now.input.now) × (1 ≤ now.d)
+    × (json.value now.d now.args.out.old (drop now.i now.input.now)
+       ≡ json.members (json.value (now.d - 1)) now.k now.seen now.out.old (drop now.j now.input.now));
+  members-measure = λ now. now.k;
+  items = λ now. (now.j ≤ length now.input.now) × (1 ≤ now.d)
+    × (json.value now.d now.args.out.old (drop now.i now.input.now)
+       ≡ json.items (json.value (now.d - 1)) now.k now.out.old (drop now.j now.input.now));
+  items-measure = λ now. now.k;
+}
+
+abbrev pub copy {𝓁} : copy-given {𝓁, _}
+copy = record {
+  loop-x = λ now. now.c ++ now.x-iterator ≡ now.v.now;
+}
+
+abbrev pub seen_has {𝓁} : seen_has-given {𝓁, _}
+seen_has = record {
+  loop-s = λ now. json.seen_has now.seen.now now.name.now ≡ json.seen_has now.s-iterator now.name.now;
+}
+
+abbrev pub word {𝓁} : word-given {𝓁, _}
+word = record {
+  loop-w = λ now. (now.j ≤ length now.input.now)
+    × (json.word now.letters.now (drop now.i now.input.now) ≡ json.word now.w-iterator (drop now.j now.input.now));
+}
+
+abbrev pub within_values {𝓁} : within_values-given {𝓁, _}
+within_values = record {
+  loop-e = λ now. (now.n ≤ 64) × (now.n + json.values now.e-iterator ≡ json.values now.es.now);
+}
