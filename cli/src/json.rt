@@ -1,0 +1,70 @@
+//! The driver's JSON commands, over `jose_json`.
+//!
+//! - `json HEX` prints `invalid` if the bytes HEX (`-` for none) are not a document of the
+//!   subset, or else its events split by single spaces: `{` BeginObj, `[` BeginArr, `}` Close,
+//!   `n:HEX` Name, `t:HEX` Text (lowercase hex, empty for no bytes), `true`, `false`, `null`.
+//! - `json-write HEX` prints, in hex, the JSON string that `write_text` writes for the bytes.
+
+use crate::text;
+use crate::Reply;
+use jose_json::Event;
+
+/// Appends `bytes` as they are.
+fn push_all(out: &mut Vec<u8>, bytes: &[u8]) {
+    for &b in bytes {
+        out.push(b);
+    }
+}
+
+/// The answer to a request whose fields (split by single spaces) are `fields`.
+pub fn answer(fields: &[Vec<u8>]) -> Reply {
+    if fields.len() == 0 {
+        return Reply::NotMine;
+    }
+    let write = text::same(fields[0].as_slice(), b"json-write");
+    if !write && !text::same(fields[0].as_slice(), b"json") {
+        return Reply::NotMine;
+    }
+    if fields.len() != 2 {
+        return Reply::Malformed;
+    }
+    let doc = match text::field(fields[1].as_slice()) {
+        Some(bytes) => bytes,
+        None => return Reply::Malformed,
+    };
+    let mut out = Vec::new();
+    if write {
+        let written = jose_json::write_text(doc.as_slice());
+        text::push_hex(&mut out, written.as_slice());
+        return Reply::Line(out);
+    }
+    match jose_json::parse(doc.as_slice()) {
+        None => push_all(&mut out, b"invalid"),
+        Some(events) => {
+            let mut first = true;
+            for e in &events {
+                if !first {
+                    out.push(b' ');
+                }
+                first = false;
+                match e {
+                    Event::BeginObj => out.push(b'{'),
+                    Event::BeginArr => out.push(b'['),
+                    Event::Close => out.push(b'}'),
+                    Event::Name(v) => {
+                        push_all(&mut out, b"n:");
+                        text::push_hex(&mut out, v.as_slice());
+                    }
+                    Event::Text(v) => {
+                        push_all(&mut out, b"t:");
+                        text::push_hex(&mut out, v.as_slice());
+                    }
+                    Event::True => push_all(&mut out, b"true"),
+                    Event::False => push_all(&mut out, b"false"),
+                    Event::Null => push_all(&mut out, b"null"),
+                }
+            }
+        }
+    }
+    Reply::Line(out)
+}
