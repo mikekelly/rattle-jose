@@ -1,0 +1,138 @@
+-- `protected_nonce` and `check` read the body by the same first step (`read_protected`, R4), so
+-- they agree (Astra's plan review, finding 3): an accepted body's nonce is the one that
+-- `protected_nonce` gives F (`check-nonce`), and `protected_nonce` finds no header exactly when
+-- `check` refuses the body as unreadable (`unreadable-unparseable`).
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, eqb, false, leb, length, true, ℕ,
+    ◌≡◌, ◌↔◌, refl
+from std.Option use none-ne-some
+from std.Path use ap, subst, ◌∙◌
+from Rattle.jose_obj.specs.Obj use lookup
+from Rattle.jose_obj.types use Val, VFlat, VOther, VText
+from Rattle.jose_jws.types use
+    BadPublicKey, BadSignatureAlgorithm, KeyRef, Malformed, Missing, Nonce, NotText, ProtectedNonce,
+    Refusal, Unparseable, Unreadable
+from Rattle.jose_jws.specs.Jws use
+    Checked, Fields, Header, alg_ok, body_of, check, header_of, jwk_ok, key_ref, max_url, n_nonce,
+    n_url, nonce_of, protected_nonce, read_protected, shape, text_val
+
+-- ---- An accepted body's nonce
+
+-- If a member's string is n, `nonce_of` reads it as the nonce n.
+text-nonce : (o : Option Val) (n : List ℕ) → text_val o ≡ Some n → nonce_of o ≡ Nonce n
+text-nonce None n h = absurd (none-ne-some n h)
+text-nonce (Some (VText s)) n h = ap (λ o. elim o [ None ↦ Nonce s | Some x ↦ Nonce x ]) h
+text-nonce (Some (VFlat kvs)) n h = absurd (none-ne-some n h)
+text-nonce (Some VOther) n h = absurd (none-ne-some n h)
+
+header-key : (n u : List ℕ) (h : Header) (l : Bool) (ok : Option KeyRef)
+    → cond l (elim ok [ None ↦ None | Some k ↦ Some (n, u, k) ]) None ≡ Some h → n ≡ h.0
+header-key n u h true None e = absurd (none-ne-some h e)
+header-key n u h true (Some k) e = ap (λ o. elim o [ None ↦ n | Some x ↦ x.0 ]) e
+header-key n u h false ok e = absurd (none-ne-some h e)
+
+header-at : (hfs : Fields) (h : Header) (b : Bool) (on ou : Option (List ℕ))
+    → cond b
+        (elim on [
+            None ↦ None
+          | Some n ↦ elim ou [
+                None ↦ None
+              | Some u ↦ cond (leb (length u) max_url)
+                  (elim (key_ref hfs) [ None ↦ None | Some k ↦ Some (n, u, k) ])
+                  None
+              ]
+          ])
+        None
+      ≡ Some h
+    → on ≡ Some h.0
+header-at hfs h false on ou e = absurd (none-ne-some h e)
+header-at hfs h true None ou e = absurd (none-ne-some h e)
+header-at hfs h true (Some n) None e = absurd (none-ne-some h e)
+header-at hfs h true (Some n) (Some u) e =
+    ap Some (header-key n u h (leb (length u) max_url) (key_ref hfs) e)
+
+-- An accepted header's nonce is its `nonce` member's string.
+header-nonce : (hfs : Fields) (h : Header) → header_of hfs ≡ Some h → text_val (lookup n_nonce hfs) ≡ Some h.0
+header-nonce hfs h e =
+    header-at hfs h (eqb (length hfs) 4) (text_val (lookup n_nonce hfs)) (text_val (lookup n_url hfs)) e
+
+shape-at : (p : List ℕ) (c : Checked) (oh : Option Header) (ob : Option (List ℕ × List ℕ × List ℕ))
+    → elim oh [
+          None ↦ Err Malformed
+        | Some h ↦ elim ob [ None ↦ Err Malformed | Some b ↦ Ok (h, b.1, p, b.0, b.2) ]
+        ]
+      ≡ Ok c
+    → oh ≡ Some c.0
+shape-at p c None ob e = absurd (grind e)
+shape-at p c (Some h) None e = absurd (grind e)
+shape-at p c (Some h) (Some b) e = ap Some (ap (λ res. elim res [ Ok x ↦ x.0 | Err w ↦ h ]) e)
+
+-- What `shape` accepts has the header that `header_of` reads.
+shape-header : (r : List ℕ × Fields × Fields) (c : Checked) → shape r ≡ Ok c → header_of r.2 ≡ Some c.0
+shape-header r c e = shape-at r.0 c (header_of r.2) (body_of r.1) e
+
+decide-ok : (a j : Bool) (s : Result Checked Refusal) (c : Checked)
+    → cond a (cond j s (Err BadPublicKey)) (Err BadSignatureAlgorithm) ≡ Ok c → s ≡ Ok c
+decide-ok true true s c e = e
+decide-ok true false s c e = absurd (grind e)
+decide-ok false j s c e = absurd (grind e)
+
+check-at : (o : Option (List ℕ × Fields × Fields)) (c : Checked)
+    → elim o [
+          None ↦ Err Unreadable
+        | Some r ↦ cond (alg_ok r.2) (cond (jwk_ok r.2) (shape r) (Err BadPublicKey)) (Err BadSignatureAlgorithm)
+        ]
+      ≡ Ok c
+    → elim o [ None ↦ Unparseable | Some r ↦ nonce_of (lookup n_nonce r.2) ] ≡ Nonce c.0.0
+check-at None c e = absurd (grind e)
+check-at (Some r) c e =
+    let s = decide-ok (alg_ok r.2) (jwk_ok r.2) (shape r) c e in
+    text-nonce (lookup n_nonce r.2) c.0.0 (header-nonce r.2 c.0 (shape-header r c s))
+
+-- An accepted body's nonce is what `protected_nonce` gives F.
+pub check-nonce : (b : List ℕ) (c : Checked) → check b ≡ Ok c → protected_nonce b ≡ Nonce c.0.0
+check-nonce b c e = check-at (read_protected b) c e
+
+-- ---- Unreadable exactly when no nonce can be identified
+
+shape-readable : (p : List ℕ) (oh : Option Header) (ob : Option (List ℕ × List ℕ × List ℕ))
+    → ◌≡◌ {A = Result Checked Refusal}
+        (elim oh [
+            None ↦ Err Malformed
+          | Some h ↦ elim ob [ None ↦ Err Malformed | Some b ↦ Ok (h, b.1, p, b.0, b.2) ]
+          ])
+        (Err Unreadable)
+    → ⊥
+shape-readable p None ob e = grind e
+shape-readable p (Some h) None e = grind e
+shape-readable p (Some h) (Some b) e = grind e
+
+decide-readable : (r : List ℕ × Fields × Fields) (a j : Bool)
+    → cond a (cond j (shape r) (Err BadPublicKey)) (Err BadSignatureAlgorithm) ≡ Err Unreadable → ⊥
+decide-readable r true true e = shape-readable r.0 (header_of r.2) (body_of r.1) e
+decide-readable r true false e = grind e
+decide-readable r false j e = grind e
+
+nonce-parseable : (v : Option Val) → nonce_of v ≡ Unparseable → ⊥
+nonce-parseable None e = grind e
+nonce-parseable (Some (VText s)) e = grind e
+nonce-parseable (Some (VFlat kvs)) e = grind e
+nonce-parseable (Some VOther) e = grind e
+
+unreadable-at : (o : Option (List ℕ × Fields × Fields))
+    → (elim o [
+          None ↦ Err Unreadable
+        | Some r ↦ cond (alg_ok r.2) (cond (jwk_ok r.2) (shape r) (Err BadPublicKey)) (Err BadSignatureAlgorithm)
+        ]
+      ≡ Err Unreadable)
+      ↔ (elim o [ None ↦ Unparseable | Some r ↦ nonce_of (lookup n_nonce r.2) ] ≡ Unparseable)
+unreadable-at None = (λ e. refl, λ e. refl)
+unreadable-at (Some r) =
+    ( λ e. absurd (decide-readable r (alg_ok r.2) (jwk_ok r.2) e)
+    , λ e. absurd (nonce-parseable (lookup n_nonce r.2) e) )
+
+-- `check` refuses a body as unreadable exactly when `protected_nonce` finds no header.
+pub unreadable-unparseable : (b : List ℕ) → (check b ≡ Err Unreadable) ↔ (protected_nonce b ≡ Unparseable)
+unreadable-unparseable b = unreadable-at (read_protected b)
