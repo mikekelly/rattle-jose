@@ -64,3 +64,329 @@ value-returns-in-None known =
   let m : json.member inner known.members.seen known.members.out (drop j L) ≡ None =
     rw e1 (member-no-name inner known.members.seen known.members.out (drop (j + 1) L) hs) in
   known.members.invariant.2 ∙ members-fail inner known.members.k known.members.seen known.members.out (drop j L) known.if-k-eq0.is m
+
+pub value-returns-then-seen_has {𝓁} : value-returns-then-seen_has-goal {𝓁}
+value-returns-then-seen_has known =
+  let L : List ℕ = known.args.input.now in
+  let j : ℕ = known.members.j in
+  let inner = json.value (known.args.d - 1) in
+  let seen = known.members.seen in
+  let out = known.members.out in
+  let p = known.in-Some.field-0 in
+  let e1 : drop j L ≡ 34 ∷ drop (j + 1) L =
+    drop_next L j known.element-input-3.is ∙ ap (λ x. x ∷ drop (j + 1) L) known.if-input-ne34.is in
+  let hs : json.string (drop (j + 1) L) ≡ Some (p.0, drop p.1 L) =
+    known.string.ensures.value ∙ ap (λ r. code.at_pair L r) known.in-Some.is in
+  let hn : json.seen_has seen p.0 ≡ true =
+    sym (known.seen_has.ensures.value ∙ ap (λ t. json.seen_has seen t) known.as_slice.ensures.value) ∙ known.if-seen_has.is in
+  let m : json.member inner seen out (drop j L) ≡ None =
+    rw e1 (member-seen inner seen out (drop (j + 1) L) p.0 (drop p.1 L) hs hn) in
+  known.members.invariant.2 ∙ members-fail inner known.members.k seen out (drop j L) known.if-k-eq0.is m
+
+pub value-returns-then-j3-len {𝓁} : value-returns-then-j3-len-goal {𝓁}
+value-returns-then-j3-len known =
+  let L : List ℕ = known.args.input.now in
+  let j : ℕ = known.members.j in
+  let inner = json.value (known.args.d - 1) in
+  let seen = known.members.seen in
+  let out = known.members.out in
+  let p = known.in-Some.field-0 in
+  let e1 : drop j L ≡ 34 ∷ drop (j + 1) L =
+    drop_next L j known.element-input-3.is ∙ ap (λ x. x ∷ drop (j + 1) L) known.if-input-ne34.is in
+  let hs : json.string (drop (j + 1) L) ≡ Some (p.0, drop p.1 L) =
+    known.string.ensures.value ∙ ap (λ r. code.at_pair L r) known.in-Some.is in
+  let hn : json.seen_has seen p.0 ≡ false =
+    sym (known.seen_has.ensures.value ∙ ap (λ t. json.seen_has seen t) known.as_slice.ensures.value) ∙ known.if-seen_has.is in
+  let j3 : ℕ = known.skip_ws-j3.result in
+  let w3 : json.skip_ws (drop p.1 L) ≡ drop j3 L = sym known.skip_ws-j3.ensures.rest in
+  let hw0 : json.skip_ws (drop p.1 L) ≡ [] =
+    w3 ∙ drop_of_length-le L (omega (known.if-j3-len.is, known.len-then-c-eq123-3.ensures.value)) in
+  let m : json.member inner seen out (drop j L) ≡ None =
+    rw e1 (member-no-colon-end inner seen out (drop (j + 1) L) p.0 (drop p.1 L) hs hn hw0) in
+  known.members.invariant.2 ∙ members-fail inner known.members.k seen out (drop j L) known.if-k-eq0.is m
+
+pub value-returns-then-input-ne58 {𝓁} : value-returns-then-input-ne58-goal {𝓁}
+value-returns-then-input-ne58 known =
+  let L : List ℕ = known.args.input.now in
+  let j : ℕ = known.members.j in
+  let inner = json.value (known.args.d - 1) in
+  let seen = known.members.seen in
+  let out = known.members.out in
+  let p = known.in-Some.field-0 in
+  let e1 : drop j L ≡ 34 ∷ drop (j + 1) L =
+    drop_next L j known.element-input-3.is ∙ ap (λ x. x ∷ drop (j + 1) L) known.if-input-ne34.is in
+  let hs : json.string (drop (j + 1) L) ≡ Some (p.0, drop p.1 L) =
+    known.string.ensures.value ∙ ap (λ r. code.at_pair L r) known.in-Some.is in
+  let hn : json.seen_has seen p.0 ≡ false =
+    sym (known.seen_has.ensures.value ∙ ap (λ t. json.seen_has seen t) known.as_slice.ensures.value) ∙ known.if-seen_has.is in
+  let j3 : ℕ = known.skip_ws-j3.result in
+  let w3 : json.skip_ws (drop p.1 L) ≡ drop j3 L = sym known.skip_ws-j3.ensures.rest in
+  let hw : json.skip_ws (drop p.1 L) ≡ known.element-input-4.value ∷ drop (j3 + 1) L =
+    w3 ∙ drop_next L j3 known.element-input-4.is in
+  let m : json.member inner seen out (drop j L) ≡ None =
+    rw e1 (member-no-colon inner seen out (drop (j + 1) L) p.0 (drop p.1 L) (drop (j3 + 1) L) known.element-input-4.value hs hn hw known.if-input-ne58.is) in
+  known.members.invariant.2 ∙ members-fail inner known.members.k seen out (drop j L) known.if-k-eq0.is m
+
+pub value-returns-in-None-2 {𝓁} : value-returns-in-None-2-goal {𝓁}
+value-returns-in-None-2 known =
+  let L : List ℕ = known.args.input.now in
+  let j : ℕ = known.members.j in
+  let inner = json.value (known.args.d - 1) in
+  let seen = known.members.seen in
+  let out = known.members.out in
+  let p = known.in-Some.field-0 in
+  let e1 : drop j L ≡ 34 ∷ drop (j + 1) L =
+    drop_next L j known.element-input-3.is ∙ ap (λ x. x ∷ drop (j + 1) L) known.if-input-ne34.is in
+  let hs : json.string (drop (j + 1) L) ≡ Some (p.0, drop p.1 L) =
+    known.string.ensures.value ∙ ap (λ r. code.at_pair L r) known.in-Some.is in
+  let hn : json.seen_has seen p.0 ≡ false =
+    sym (known.seen_has.ensures.value ∙ ap (λ t. json.seen_has seen t) known.as_slice.ensures.value) ∙ known.if-seen_has.is in
+  let j3 : ℕ = known.skip_ws-j3.result in
+  let w3 : json.skip_ws (drop p.1 L) ≡ drop j3 L = sym known.skip_ws-j3.ensures.rest in
+  let hw58 : json.skip_ws (drop p.1 L) ≡ 58 ∷ drop (j3 + 1) L =
+    w3 ∙ drop_next L j3 known.element-input-4.is ∙ ap (λ x. x ∷ drop (j3 + 1) L) known.if-input-ne58.is in
+  let hv : json.value (known.args.d - 1) (out ++ [ Name p.0 ]) (json.skip_ws (drop (j3 + 1) L))
+      ≡ code.at L known.value.result known.borrow-value.new =
+    rw (sym known.push-then-c-eq123.ensures.value, sym known.skip_ws-j4.ensures.rest) known.value.ensures.value in
+  let hvn : json.value (known.args.d - 1) (out ++ [ Name p.0 ]) (json.skip_ws (drop (j3 + 1) L)) ≡ None =
+    hv ∙ ap (λ r. code.at L r known.borrow-value.new) known.in-None-value.is in
+  let m : json.member inner seen out (drop j L) ≡ None =
+    rw e1 (member-no-value inner seen out (drop (j + 1) L) p.0 (drop p.1 L) (drop (j3 + 1) L) hs hn hw58 hvn) in
+  known.members.invariant.2 ∙ members-fail inner known.members.k seen out (drop j L) known.if-k-eq0.is m
+
+pub value-returns-then-j6-len {𝓁} : value-returns-then-j6-len-goal {𝓁}
+value-returns-then-j6-len known =
+  let L : List ℕ = known.args.input.now in
+  let j : ℕ = known.members.j in
+  let inner = json.value (known.args.d - 1) in
+  let seen = known.members.seen in
+  let out = known.members.out in
+  let p = known.in-Some.field-0 in
+  let e1 : drop j L ≡ 34 ∷ drop (j + 1) L =
+    drop_next L j known.element-input-3.is ∙ ap (λ x. x ∷ drop (j + 1) L) known.if-input-ne34.is in
+  let hs : json.string (drop (j + 1) L) ≡ Some (p.0, drop p.1 L) =
+    known.string.ensures.value ∙ ap (λ r. code.at_pair L r) known.in-Some.is in
+  let hn : json.seen_has seen p.0 ≡ false =
+    sym (known.seen_has.ensures.value ∙ ap (λ t. json.seen_has seen t) known.as_slice.ensures.value) ∙ known.if-seen_has.is in
+  let j3 : ℕ = known.skip_ws-j3.result in
+  let w3 : json.skip_ws (drop p.1 L) ≡ drop j3 L = sym known.skip_ws-j3.ensures.rest in
+  let hw58 : json.skip_ws (drop p.1 L) ≡ 58 ∷ drop (j3 + 1) L =
+    w3 ∙ drop_next L j3 known.element-input-4.is ∙ ap (λ x. x ∷ drop (j3 + 1) L) known.if-input-ne58.is in
+  let hv : json.value (known.args.d - 1) (out ++ [ Name p.0 ]) (json.skip_ws (drop (j3 + 1) L))
+      ≡ code.at L known.value.result known.borrow-value.new =
+    rw (sym known.push-then-c-eq123.ensures.value, sym known.skip_ws-j4.ensures.rest) known.value.ensures.value in
+  let new = known.borrow-value.new in
+  let j5 : ℕ = known.in-Some-value.field-0 in
+  let hvs : json.value (known.args.d - 1) (out ++ [ Name p.0 ]) (json.skip_ws (drop (j3 + 1) L)) ≡ Some (new, drop j5 L) =
+    hv ∙ ap (λ r. code.at L r new) known.in-Some-value.is in
+  let ms : json.member inner seen out (drop j L) ≡ Some (p.0, new, json.skip_ws (drop j5 L)) =
+    rw e1 (member-some inner seen out new (drop (j + 1) L) p.0 (drop p.1 L) (drop (j3 + 1) L) (drop j5 L) hs hn hw58 hvs) in
+  let j6 : ℕ = known.skip_ws-j6.result in
+  let w6 : json.skip_ws (drop j5 L) ≡ drop j6 L = sym known.skip_ws-j6.ensures.rest in
+  let ms0 : json.member inner seen out (drop j L) ≡ Some (p.0, new, []) =
+    ms ∙ ap (λ r. Some (p.0, new, r)) (w6 ∙ drop_of_length-le L (omega (known.if-j6-len.is, known.len-then-c-eq123-4.ensures.value))) in
+  known.members.invariant.2 ∙ members-end inner known.members.k seen out new (drop j L) p.0 known.if-k-eq0.is ms0
+
+pub value-returns-then-input-eq125-2 {𝓁} : value-returns-then-input-eq125-2-goal {𝓁}
+value-returns-then-input-eq125-2 known =
+  let L : List ℕ = known.args.input.now in
+  let j : ℕ = known.members.j in
+  let inner = json.value (known.args.d - 1) in
+  let seen = known.members.seen in
+  let out = known.members.out in
+  let p = known.in-Some.field-0 in
+  let e1 : drop j L ≡ 34 ∷ drop (j + 1) L =
+    drop_next L j known.element-input-3.is ∙ ap (λ x. x ∷ drop (j + 1) L) known.if-input-ne34.is in
+  let hs : json.string (drop (j + 1) L) ≡ Some (p.0, drop p.1 L) =
+    known.string.ensures.value ∙ ap (λ r. code.at_pair L r) known.in-Some.is in
+  let hn : json.seen_has seen p.0 ≡ false =
+    sym (known.seen_has.ensures.value ∙ ap (λ t. json.seen_has seen t) known.as_slice.ensures.value) ∙ known.if-seen_has.is in
+  let j3 : ℕ = known.skip_ws-j3.result in
+  let w3 : json.skip_ws (drop p.1 L) ≡ drop j3 L = sym known.skip_ws-j3.ensures.rest in
+  let hw58 : json.skip_ws (drop p.1 L) ≡ 58 ∷ drop (j3 + 1) L =
+    w3 ∙ drop_next L j3 known.element-input-4.is ∙ ap (λ x. x ∷ drop (j3 + 1) L) known.if-input-ne58.is in
+  let hv : json.value (known.args.d - 1) (out ++ [ Name p.0 ]) (json.skip_ws (drop (j3 + 1) L))
+      ≡ code.at L known.value.result known.borrow-value.new =
+    rw (sym known.push-then-c-eq123.ensures.value, sym known.skip_ws-j4.ensures.rest) known.value.ensures.value in
+  let new = known.borrow-value.new in
+  let j5 : ℕ = known.in-Some-value.field-0 in
+  let hvs : json.value (known.args.d - 1) (out ++ [ Name p.0 ]) (json.skip_ws (drop (j3 + 1) L)) ≡ Some (new, drop j5 L) =
+    hv ∙ ap (λ r. code.at L r new) known.in-Some-value.is in
+  let ms : json.member inner seen out (drop j L) ≡ Some (p.0, new, json.skip_ws (drop j5 L)) =
+    rw e1 (member-some inner seen out new (drop (j + 1) L) p.0 (drop p.1 L) (drop (j3 + 1) L) (drop j5 L) hs hn hw58 hvs) in
+  let j6 : ℕ = known.skip_ws-j6.result in
+  let w6 : json.skip_ws (drop j5 L) ≡ drop j6 L = sym known.skip_ws-j6.ensures.rest in
+  let ms1 : json.member inner seen out (drop j L) ≡ Some (p.0, new, 125 ∷ drop (j6 + 1) L) =
+    ms ∙ ap (λ r. Some (p.0, new, r))
+      (w6 ∙ drop_next L j6 known.element-input-5.is ∙ ap (λ x. x ∷ drop (j6 + 1) L) known.if-input-eq125-else-input-eq44.is) in
+  known.members.invariant.2
+    ∙ members-close inner known.members.k seen out new (drop j L) p.0 (drop (j6 + 1) L) known.if-k-eq0.is ms1
+    ∙ ap (λ o. Some (o, drop (j6 + 1) L)) (sym known.push-then-input-eq125-2.ensures.value)
+
+pub value-returns-else-input-eq125 {𝓁} : value-returns-else-input-eq125-goal {𝓁}
+value-returns-else-input-eq125 known =
+  let L : List ℕ = known.args.input.now in
+  let j : ℕ = known.members.j in
+  let inner = json.value (known.args.d - 1) in
+  let seen = known.members.seen in
+  let out = known.members.out in
+  let p = known.in-Some.field-0 in
+  let e1 : drop j L ≡ 34 ∷ drop (j + 1) L =
+    drop_next L j known.element-input-3.is ∙ ap (λ x. x ∷ drop (j + 1) L) known.if-input-ne34.is in
+  let hs : json.string (drop (j + 1) L) ≡ Some (p.0, drop p.1 L) =
+    known.string.ensures.value ∙ ap (λ r. code.at_pair L r) known.in-Some.is in
+  let hn : json.seen_has seen p.0 ≡ false =
+    sym (known.seen_has.ensures.value ∙ ap (λ t. json.seen_has seen t) known.as_slice.ensures.value) ∙ known.if-seen_has.is in
+  let j3 : ℕ = known.skip_ws-j3.result in
+  let w3 : json.skip_ws (drop p.1 L) ≡ drop j3 L = sym known.skip_ws-j3.ensures.rest in
+  let hw58 : json.skip_ws (drop p.1 L) ≡ 58 ∷ drop (j3 + 1) L =
+    w3 ∙ drop_next L j3 known.element-input-4.is ∙ ap (λ x. x ∷ drop (j3 + 1) L) known.if-input-ne58.is in
+  let hv : json.value (known.args.d - 1) (out ++ [ Name p.0 ]) (json.skip_ws (drop (j3 + 1) L))
+      ≡ code.at L known.value.result known.borrow-value.new =
+    rw (sym known.push-then-c-eq123.ensures.value, sym known.skip_ws-j4.ensures.rest) known.value.ensures.value in
+  let new = known.borrow-value.new in
+  let j5 : ℕ = known.in-Some-value.field-0 in
+  let hvs : json.value (known.args.d - 1) (out ++ [ Name p.0 ]) (json.skip_ws (drop (j3 + 1) L)) ≡ Some (new, drop j5 L) =
+    hv ∙ ap (λ r. code.at L r new) known.in-Some-value.is in
+  let ms : json.member inner seen out (drop j L) ≡ Some (p.0, new, json.skip_ws (drop j5 L)) =
+    rw e1 (member-some inner seen out new (drop (j + 1) L) p.0 (drop p.1 L) (drop (j3 + 1) L) (drop j5 L) hs hn hw58 hvs) in
+  let j6 : ℕ = known.skip_ws-j6.result in
+  let w6 : json.skip_ws (drop j5 L) ≡ drop j6 L = sym known.skip_ws-j6.ensures.rest in
+  let ms1 : json.member inner seen out (drop j L) ≡ Some (p.0, new, known.element-input-5.value ∷ drop (j6 + 1) L) =
+    ms ∙ ap (λ r. Some (p.0, new, r)) (w6 ∙ drop_next L j6 known.element-input-5.is) in
+  known.members.invariant.2
+    ∙ members-other inner known.members.k seen out new (drop j L) p.0 (drop (j6 + 1) L) known.element-input-5.value
+        known.if-k-eq0.is ms1 known.if-input-eq44.is known.if-input-eq125-else-input-eq44.is
+
+pub value-members-preserved {𝓁} : value-members-preserved-goal {𝓁}
+value-members-preserved known =
+  let L : List ℕ = known.args.input.now in
+  let j : ℕ = known.members.j in
+  let inner = json.value (known.args.d - 1) in
+  let seen = known.members.seen in
+  let out = known.members.out in
+  let p = known.in-Some.field-0 in
+  let e1 : drop j L ≡ 34 ∷ drop (j + 1) L =
+    drop_next L j known.element-input-3.is ∙ ap (λ x. x ∷ drop (j + 1) L) known.if-input-ne34.is in
+  let hs : json.string (drop (j + 1) L) ≡ Some (p.0, drop p.1 L) =
+    known.string.ensures.value ∙ ap (λ r. code.at_pair L r) known.in-Some.is in
+  let hn : json.seen_has seen p.0 ≡ false =
+    sym (known.seen_has.ensures.value ∙ ap (λ t. json.seen_has seen t) known.as_slice.ensures.value) ∙ known.if-seen_has.is in
+  let j3 : ℕ = known.skip_ws-j3.result in
+  let w3 : json.skip_ws (drop p.1 L) ≡ drop j3 L = sym known.skip_ws-j3.ensures.rest in
+  let hw58 : json.skip_ws (drop p.1 L) ≡ 58 ∷ drop (j3 + 1) L =
+    w3 ∙ drop_next L j3 known.element-input-4.is ∙ ap (λ x. x ∷ drop (j3 + 1) L) known.if-input-ne58.is in
+  let hv : json.value (known.args.d - 1) (out ++ [ Name p.0 ]) (json.skip_ws (drop (j3 + 1) L))
+      ≡ code.at L known.value.result known.borrow-value.new =
+    rw (sym known.push-then-c-eq123.ensures.value, sym known.skip_ws-j4.ensures.rest) known.value.ensures.value in
+  let new = known.borrow-value.new in
+  let j5 : ℕ = known.in-Some-value.field-0 in
+  let hvs : json.value (known.args.d - 1) (out ++ [ Name p.0 ]) (json.skip_ws (drop (j3 + 1) L)) ≡ Some (new, drop j5 L) =
+    hv ∙ ap (λ r. code.at L r new) known.in-Some-value.is in
+  let ms : json.member inner seen out (drop j L) ≡ Some (p.0, new, json.skip_ws (drop j5 L)) =
+    rw e1 (member-some inner seen out new (drop (j + 1) L) p.0 (drop p.1 L) (drop (j3 + 1) L) (drop j5 L) hs hn hw58 hvs) in
+  let j6 : ℕ = known.skip_ws-j6.result in
+  let w6 : json.skip_ws (drop j5 L) ≡ drop j6 L = sym known.skip_ws-j6.ensures.rest in
+  let ms1 : json.member inner seen out (drop j L) ≡ Some (p.0, new, 44 ∷ drop (j6 + 1) L) =
+    ms ∙ ap (λ r. Some (p.0, new, r))
+      (w6 ∙ drop_next L j6 known.element-input-5.is ∙ ap (λ x. x ∷ drop (j6 + 1) L) known.if-input-eq44.is) in
+  let step : json.members inner known.members.k seen out (drop j L)
+      ≡ json.members inner (known.members.k - 1) (seen ++ [ p.0 ]) new (json.skip_ws (drop (j6 + 1) L)) =
+    members-comma inner known.members.k seen out new (drop j L) p.0 (drop (j6 + 1) L) known.if-k-eq0.is ms1 in
+  let seen' : known.borrow-push-then-c-eq123-2.new ≡ seen ++ [ p.0 ] =
+    known.push-then-c-eq123-2.ensures.value
+      ∙ ap (λ t. seen ++ [ t ]) (known.copy-kept.ensures.value ∙ known.as_slice-then-c-eq123.ensures.value) in
+  let eq : json.value known.args.d known.args.out.old (drop known.args.i L)
+      ≡ json.members inner known.k.result known.borrow-push-then-c-eq123-2.new new (drop known.skip_ws-j-then-input-eq44.result L) =
+    rw (known.k.is, seen', known.skip_ws-j-then-input-eq44.ensures.rest) (known.members.invariant.2 ∙ step) in
+  (known.skip_ws-j-then-input-eq44.ensures.bound, known.members.invariant.1, eq)
+
+pub value-members-init {𝓁} : value-members-init-goal {𝓁}
+value-members-init known =
+  let L : List ℕ = known.args.input.now in
+  let i : ℕ = known.args.i in
+  let d : ℕ = known.args.d in
+  let j : ℕ = known.skip_ws-j.result in
+  let e0 : drop i L ≡ 123 ∷ drop (i + 1) L =
+    drop_next L i known.element-input.is ∙ ap (λ x. x ∷ drop (i + 1) L) known.if-c-eq123.is in
+  let hw : json.skip_ws (drop (i + 1) L) ≡ known.element-input-2.value ∷ drop (j + 1) L =
+    sym known.skip_ws-j.ensures.rest ∙ drop_next L j known.element-input-2.is in
+  let dnz : d ≢ 0 = λ z. omega (z, known.if-d-gt0.is) in
+  let step = value-object d known.args.out.old (drop (i + 1) L) (drop (j + 1) L) known.element-input-2.value dnz hw
+    known.if-input-eq125.is in
+  let eq : json.value d known.args.out.old (drop i L)
+      ≡ json.members (json.value (d - 1)) 16 known.new-seen.result known.borrow-push.new (drop j L) =
+    rw (e0, known.new-seen.ensures.value, known.push.ensures.value, drop_next L j known.element-input-2.is) step in
+  (known.skip_ws-j.ensures.bound, omega (known.if-d-gt0.is), eq)
+
+pub value-returns-then-input-eq93 {𝓁} : value-returns-then-input-eq93-goal {𝓁}
+value-returns-then-input-eq93 known =
+  let L : List ℕ = known.args.input.now in
+  let i : ℕ = known.args.i in
+  let d : ℕ = known.args.d in
+  let j : ℕ = known.skip_ws-j-then-c-eq91.result in
+  let e0 : drop i L ≡ 91 ∷ drop (i + 1) L =
+    drop_next L i known.element-input.is ∙ ap (λ x. x ∷ drop (i + 1) L) known.if-c-eq91.is in
+  let hw : json.skip_ws (drop (i + 1) L) ≡ 93 ∷ drop (j + 1) L =
+    sym known.skip_ws-j-then-c-eq91.ensures.rest ∙ drop_next L j known.element-input-2.is
+      ∙ ap (λ x. x ∷ drop (j + 1) L) known.if-input-eq93.is in
+  let dnz : d ≢ 0 = λ z. omega (z, known.if-d-gt0-2.is) in
+  rw (e0, known.push-then-input-eq93.ensures.value, known.push-then-c-eq91.ensures.value)
+    (value-array-empty d known.args.out.old (drop (i + 1) L) (drop (j + 1) L) dnz hw)
+
+pub value-returns {𝓁} : value-returns-goal {𝓁}
+value-returns known =
+  let L : List ℕ = known.args.input.now in
+  let i : ℕ = known.args.i in
+  let d : ℕ = known.args.d in
+  let v : ℕ = known.element-input.value in
+  let e0 : drop i L ≡ v ∷ drop (i + 1) L = drop_next L i known.element-input.is in
+  let h1 : (d ≡ 0) ⊎ (v ≢ 123) = elim known.not-then-d-gt0.branch [
+      inl way ↦ inl (omega (way.if-d-gt0.is))
+    | inr way ↦ inr way.if-c-eq123.is
+    ] in
+  let h2 : (d ≡ 0) ⊎ (v ≢ 91) = elim known.not-then-d-gt0-2.branch [
+      inl way ↦ inl (omega (way.if-d-gt0-2.is))
+    | inr way ↦ inr way.if-c-eq91.is
+    ] in
+  rw e0 (value-scalar d known.args.out.old v (drop (i + 1) L) h1 h2 ∙ known.scalar.ensures.value)
+
+pub value-returns-then-input-eq93-2 {𝓁} : value-returns-then-input-eq93-2-goal {𝓁}
+value-returns-then-input-eq93-2 known =
+  let L : List ℕ = known.args.input.now in
+  let j : ℕ = known.items.j in
+  let inner = json.value (known.args.d - 1) in
+  let out = known.items.out in
+  let new = known.borrow-value-then-c-eq91.new in
+  let j5 : ℕ = known.in-Some-value-2.field-0 in
+  let hv : inner out (drop j L) ≡ Some (new, drop j5 L) =
+    known.value-then-c-eq91.ensures.value ∙ ap (λ r. code.at L r new) known.in-Some-value-2.is in
+  let j6 : ℕ = known.skip_ws-j6-then-c-eq91.result in
+  let w6 : json.skip_ws (drop j5 L) ≡ drop j6 L = sym known.skip_ws-j6-then-c-eq91.ensures.rest in
+  let hw : json.skip_ws (drop j5 L) ≡ 93 ∷ drop (j6 + 1) L =
+    w6 ∙ drop_next L j6 known.element-input-3.is ∙ ap (λ x. x ∷ drop (j6 + 1) L) known.if-input-eq93-else-input-eq44.is in
+  known.items.invariant.2
+    ∙ items-close inner known.items.k out new (drop j L) (drop j5 L) (drop (j6 + 1) L) known.if-k-eq0-then-c-eq91.is hv hw
+    ∙ ap (λ o. Some (o, drop (j6 + 1) L)) (sym known.push-then-input-eq93-2.ensures.value)
+
+pub value-items-preserved {𝓁} : value-items-preserved-goal {𝓁}
+value-items-preserved known =
+  let L : List ℕ = known.args.input.now in
+  let j : ℕ = known.items.j in
+  let inner = json.value (known.args.d - 1) in
+  let out = known.items.out in
+  let new = known.borrow-value-then-c-eq91.new in
+  let j5 : ℕ = known.in-Some-value-2.field-0 in
+  let hv : inner out (drop j L) ≡ Some (new, drop j5 L) =
+    known.value-then-c-eq91.ensures.value ∙ ap (λ r. code.at L r new) known.in-Some-value-2.is in
+  let j6 : ℕ = known.skip_ws-j6-then-c-eq91.result in
+  let w6 : json.skip_ws (drop j5 L) ≡ drop j6 L = sym known.skip_ws-j6-then-c-eq91.ensures.rest in
+  let hw : json.skip_ws (drop j5 L) ≡ 44 ∷ drop (j6 + 1) L =
+    w6 ∙ drop_next L j6 known.element-input-3.is ∙ ap (λ x. x ∷ drop (j6 + 1) L) known.if-input-eq44-then-c-eq91.is in
+  let step : json.items inner known.items.k out (drop j L)
+      ≡ json.items inner (known.items.k - 1) new (json.skip_ws (drop (j6 + 1) L)) =
+    items-comma inner known.items.k out new (drop j L) (drop j5 L) (drop (j6 + 1) L) known.if-k-eq0-then-c-eq91.is hv hw in
+  let eq : json.value known.args.d known.args.out.old (drop known.args.i L)
+      ≡ json.items inner known.k.result new (drop known.skip_ws-j-then-input-eq44-2.result L) =
+    rw (known.k.is, known.skip_ws-j-then-input-eq44-2.ensures.rest) (known.items.invariant.2 ∙ step) in
+  (known.skip_ws-j-then-input-eq44-2.ensures.bound, known.items.invariant.1, eq)
