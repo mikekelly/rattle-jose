@@ -229,3 +229,29 @@ pub read-back-kid : (pk nonce url kid payload s : List ℕ)
 read-back-kid pk nonce url kid payload s ha ls bn bu bkid bp bs =
   let c = check-kid pk nonce url kid payload s ha ls bn bu bkid bp bs in
   (rw c refl, rw c refl, rw c refl)
+
+-- ---- For `sign_jws`'s contract (F's gap, 20 Dec): bytes as `small`, and both key forms at once
+
+-- Every element of a byte string is below 256, as `small` says.
+pub bytes-small : (x : List ℕ) → Bytes x → small x ≡ true
+bytes-small [] h = refl
+bytes-small (c ∷ r) h =
+  let hd : c < 256 = h zero c refl in
+  let tl : small r ≡ true = bytes-small r (λ i b e. h (suc i) b e) in
+  grind (hd, tl)
+
+-- What `sign_jws` writes for admissible inputs is read back by the verifier's twin with the
+-- signed message and the signature, for either key form.
+pub read-back : (pk nonce url : List ℕ) (key : SignKey) (payload s : List ℕ)
+  → admissible pk nonce url key payload ≡ true → length pk ≡ pub_len → length s ≡ sig_len
+  → small pk ≡ true → small nonce ≡ true → small url ≡ true → small (key_name key) ≡ true
+  → small payload ≡ true → small s ≡ true
+  → (Jws.signing_input (serialize (protected pk nonce url key) (encode_url payload) (encode_url s))
+       ≡ msg.jws (protected pk nonce url key) (encode_url payload))
+    × (Jws.sig (serialize (protected pk nonce url key) (encode_url payload) (encode_url s)) ≡ s)
+read-back pk nonce url Jwk payload s ha lk ls bk bn bu bkey bp bs =
+  let r = read-back-jwk pk nonce url payload s ha lk ls bk bn bu bp bs in
+  (r.1, r.2)
+read-back pk nonce url (Kid kid) payload s ha lk ls bk bn bu bkey bp bs =
+  let r = read-back-kid pk nonce url kid payload s ha ls bn bu bkey bp bs in
+  (r.1, r.2)

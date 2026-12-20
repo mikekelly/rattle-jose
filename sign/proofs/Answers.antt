@@ -6,9 +6,10 @@ mod Answers ⦃this_target : ThisTarget⦄ where
 
 from Rattle.jose_sign.crate.needs use sign_jws-returns-clause-signed-goal
 use Rattle.jose_sign.specs.Sign as twin
-from Rattle.jose_b64.specs.Rfc4648 use encode_url
-from RattleGenerated.Prelude use List, ℕ, ◌≡◌, inl, inr
-from std.Path use ap, sym, ◌∙◌
+from Rattle.jose_b64.specs.Rfc4648 use Bytes, encode_url
+use Rattle.jose_sign.specs.Lemmas.RoundTrip as rt
+from RattleGenerated.Prelude use List, length, true, ℕ, ◌≡◌, inl, inr
+from std.Path use ap, subst, sym, ◌∙◌
 
 pub sign_jws-returns-clause-signed {𝓁} : sign_jws-returns-clause-signed-goal {𝓁}
 sign_jws-returns-clause-signed known b hb =
@@ -22,12 +23,24 @@ sign_jws-returns-clause-signed known b hb =
   let qe : known.encode_url-q.result ≡ encode_url known.args.payload.now = known.encode_url-q.ensures.value in
   elim known.match-sign_jws.branch [
       inl way ↦
-        let sg = known.sign_jws.ensures.signed way.in-Ok.field-0 way.in-Ok.is in
-        ( way.in-Ok.field-0
+        let s = way.in-Ok.field-0 in
+        let sg = known.sign_jws.ensures.signed s way.in-Ok.is in
+        let tb : way.to_bytes-bytes.result ≡ s = way.to_bytes-bytes.ensures.value in
+        let ls : length s ≡ 3309 = grind (tb, way.to_bytes-bytes.range-length) in
+        let bs : rt.small s ≡ true = rt.bytes-small s (subst (λ x. Bytes x) tb way.to_bytes-bytes.range-items) in
+        let body : b ≡ twin.serialize (twin.protected known.args.k.now known.args.nonce.now known.args.url.now known.args.key.now) (encode_url known.args.payload.now) (encode_url s)
+          = grind (hb, way.value-2-is, way.serialize.ensures.value, way.as_slice-in-Ok.ensures.value,
+              way.as_slice-in-Ok-2.ensures.value, way.as_slice-in-Ok-3.ensures.value, way.encode_url-sb.ensures.value,
+              tb, pe, qe) in
+        let rb = rt.read-back known.args.k.now known.args.nonce.now known.args.url.now known.args.key.now
+                   known.args.payload.now s known.prove known.public_facts.ensures.value.0 ls known.public_facts.ensures.value.1
+                   known.small_bytes.ensures.value known.small_bytes-2.ensures.value known.key_small.ensures.value
+                   known.small_bytes-3.ensures.value bs in
+        ( s
         , grind (sg.1, pe, qe, known.as_slice-3.ensures.value, known.as_slice-4.ensures.value)
-        , grind (hb, way.value-2-is, way.serialize.ensures.value, way.as_slice-in-Ok-2.ensures.value,
-            way.as_slice-in-Ok-3.ensures.value, way.as_slice-in-Ok-4.ensures.value, way.encode_url-sb.ensures.value,
-            way.as_slice-in-Ok.ensures.value, way.to_vec.ensures.value, pe, qe)
+        , body, ls, bs
+        , rw body rb.0
+        , rw body rb.1
         )
     | inr way ↦ elim way.match-sign_jws-in-Err.branch [
           inl w ↦ absurd (grind (hb, way.value-2-is, w.value-is))

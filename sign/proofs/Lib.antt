@@ -6,4 +6,6 @@ from std.List use append-nil, append_assoc
 
 pub mod Answers
 
-pub ruleset default_tactic = (auto, append-nil, append_assoc)
+from Rattle.jose_sign.specs.Lemmas.RoundTrip use bytes-small
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc, bytes-small)

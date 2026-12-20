@@ -15,6 +15,8 @@ ghost { use Rattle.rattle_http_shared.specs.Sig as ssig };
 ghost { use Rattle.rattle_http_shared.specs.Msg as msg };
 ghost { use Rattle.rattle_http_shared.types as shared };
 ghost { from Rattle.jose_b64.specs.Rfc4648 use encode_url };
+ghost { use Rattle.jose_sign.specs.Lemmas.RoundTrip as rt };
+ghost { use Rattle.jose_jws.specs.Jws as jws };
 
 /// How the header names the account key: by the AKP `jwk` of its public key (newAccount), or
 /// by the account URL `kid` (every other request; RFC 8555 §6.2).
@@ -79,6 +81,9 @@ pub fn sign_jws(
               ++ [ ssig.entry shared.Sign shared.Jws k.now
                      (msg.jws (twin.protected k.now nonce.now url.now key.now) (encode_url payload.now)) s true ])
           × (b ≡ twin.serialize (twin.protected k.now nonce.now url.now key.now) (encode_url payload.now) (encode_url s))
+          × (length s ≡ 3309) × (rt.small s ≡ true)
+          × (jws.signing_input b ≡ msg.jws (twin.protected k.now nonce.now url.now key.now) (encode_url payload.now))
+          × (jws.sig b ≡ s)
     }
 {
     let public = k.public_key().to_vec();
@@ -89,16 +94,49 @@ pub fn sign_jws(
     if h.len() > MAX_HEADER {
         return Err(SignJwsError::Refused);
     }
+    prove! { twin.admissible k.now nonce.now url.now key.now payload.now ≡ true };
+    small_bytes(nonce);
+    small_bytes(url);
+    small_bytes(payload);
+    key_small(key);
+    public_facts(k);
     let p = jose_b64::encode_url(h.as_slice());
     let q = jose_b64::encode_url(payload);
     match sig::sign_jws(log, k, p.as_slice(), q.as_slice(), rnd) {
         Ok(s) => {
-            let sb = jose_b64::encode_url(s.to_vec().as_slice());
+            let bytes: [u8; 3309] = s.to_bytes();
+            let sb = jose_b64::encode_url(&bytes);
             Ok(serialize(p.as_slice(), q.as_slice(), sb.as_slice()))
         }
         Err(SignError::LogFull) => Err(SignJwsError::LogFull),
         Err(e) => Err(SignJwsError::Signing(e)),
     }
+}
+
+/// Bytes are below 256 (for the read-back clause of `sign_jws`).
+#[total]
+fn small_bytes(x: &[u8])
+    ensures { rt.small x.now ≡ true }
+{
+}
+
+/// A kid's bytes are below 256; a jwk has none.
+#[total]
+fn key_small(key: &SignKey)
+    ensures { rt.small (rt.key_name key.now) ≡ true }
+{
+    match key {
+        SignKey::Jwk => {}
+        SignKey::Kid(kid) => small_bytes(kid.as_slice()),
+    }
+}
+
+/// An account key's public key is 1,952 bytes, each below 256.
+fn public_facts(k: &AccountKey)
+    ensures { (length k.now ≡ 1952) × (rt.small k.now ≡ true) }
+{
+    let a: [u8; 1952] = k.public_key().to_bytes();
+    small_bytes(&a);
 }
 
 /// Adds `bytes` to the end of `out`.
