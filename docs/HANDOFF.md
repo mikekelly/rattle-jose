@@ -33,9 +33,8 @@ cd ../rattle-sha2-sha256 && tools/b build //... && for t in cavp acvp differenti
 
 ## First open obligation
 
-- The round trip `jws.check (sign_jws's body) ≡ Ok (…)`: worker J's `sign/lemmas/RoundTrip.antt`
-  (part 1 proved: the JSON twin reads the envelope and both header forms back as their events);
-  the rest is the next smallest useful claim.
+None open in C's scope. The next smallest useful claims: H-WRAP-VERIFY's independent review (the
+shared crate's), and F's side of I-7 (above).
 
 ## Change requests
 
