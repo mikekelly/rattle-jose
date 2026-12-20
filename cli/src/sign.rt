@@ -6,9 +6,12 @@
 //! - `jwskey NAME`: the account key's 1,952-byte public key, in hex.
 //! - `jwssignraw NAME RNDNAME PHEX QHEX`: `sig::sign_jws(log, k, P, Q, rnd)` on exactly the bytes
 //!   P and Q: the 3,309-byte signature in hex, or `signerror`.
+//! - `jwssign NAME RNDNAME NONCEHEX URLHEX KEYFORM PAYLOADHEX`: `jose_sign::sign_jws`, KEYFORM
+//!   `jwk` or `kid:HEX`: the flattened JWS body in hex, or `refused`, `logfull` or `signerror`.
 
 use crate::text;
 use crate::Reply;
+use jose_sign::{SignJwsError, SignKey};
 use rattle_http_shared::keys::{AccountKey, Entropy, FixtureEntropy, Rnd32};
 use rattle_http_shared::sig::{self, LogIds};
 
@@ -79,6 +82,51 @@ pub fn answer(ids: &mut LogIds, fields: &[Vec<u8>]) -> Reply {
         match sig::sign_jws(&mut log, &k, p.as_slice(), q.as_slice(), rnd) {
             Ok(s) => text::push_hex(&mut out, s.to_vec().as_slice()),
             Err(_) => push_all(&mut out, b"signerror"),
+        }
+        return Reply::Line(out);
+    }
+    if text::same(name, b"jwssign") {
+        if fields.len() != 7 {
+            return Reply::Malformed;
+        }
+        let nonce = match text::field(fields[3].as_slice()) {
+            Some(bytes) => bytes,
+            None => return Reply::Malformed,
+        };
+        let url = match text::field(fields[4].as_slice()) {
+            Some(bytes) => bytes,
+            None => return Reply::Malformed,
+        };
+        let form = fields[5].as_slice();
+        let key = if text::same(form, b"jwk") {
+            SignKey::Jwk
+        } else if form.len() >= 4 && text::same(form.split_at(4).0, b"kid:") {
+            match text::field(form.split_at(4).1) {
+                Some(bytes) => SignKey::Kid(bytes),
+                None => return Reply::Malformed,
+            }
+        } else {
+            return Reply::Malformed;
+        };
+        let payload = match text::field(fields[6].as_slice()) {
+            Some(bytes) => bytes,
+            None => return Reply::Malformed,
+        };
+        let k = match account(ids, fields[1].as_slice()) {
+            Some(k) => k,
+            None => return Reply::Malformed,
+        };
+        let rnd = match randomness(fields[2].as_slice()) {
+            Some(r) => r,
+            None => return Reply::Malformed,
+        };
+        let mut log = sig::new_log(ids);
+        let mut out = Vec::new();
+        match jose_sign::sign_jws(&mut log, &k, nonce.as_slice(), url.as_slice(), &key, payload.as_slice(), rnd) {
+            Ok(body) => text::push_hex(&mut out, body.as_slice()),
+            Err(SignJwsError::Refused) => push_all(&mut out, b"refused"),
+            Err(SignJwsError::LogFull) => push_all(&mut out, b"logfull"),
+            Err(SignJwsError::Signing(_)) => push_all(&mut out, b"signerror"),
         }
         return Reply::Line(out);
     }
