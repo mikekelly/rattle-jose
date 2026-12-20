@@ -19,7 +19,7 @@ import tempfile
 import textwrap
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DRIVER = os.path.join(os.path.dirname(HERE), "bazel-bin", "cli", "josecli")
+DRIVER = os.environ.get("JOSECLI") or os.path.join(os.path.dirname(HERE), "bazel-bin", "cli", "josecli")
 failures = []
 counts = {"checks": 0, "requests": 0}
 
@@ -138,7 +138,7 @@ def main():
         ("a 65-character line", base.replace(lines[1] + b"\n" + lines[2], lines[1] + lines[2][:1] + b"\n" + lines[2][1:])),
         ("a 63-character first line", base.replace(lines[1] + b"\n" + lines[2], lines[1][:63] + b"\n" + lines[1][63:] + lines[2])),
         ("all base64 on one line", b"-----BEGIN CERTIFICATE-----\n" + base64.b64encode(d200) + b"\n-----END CERTIFICATE-----\n"),
-        ("lines of 76 characters (MIME)", b"-----BEGIN CERTIFICATE-----\n" + b"\n".join(textwrap.wrap(base64.b64encode(d200).decode(), 76)).encode() + b"\n-----END CERTIFICATE-----\n"),
+        ("lines of 76 characters (MIME)", b"-----BEGIN CERTIFICATE-----\n" + "\n".join(textwrap.wrap(base64.b64encode(d200).decode(), 76)).encode() + b"\n-----END CERTIFICATE-----\n"),
         ("no LF after END", base[:-1]),
         ("no LF after END in a chain", two[:-1]),
         ("no LF after BEGIN", base.replace(b"-----\n", b"-----", 1)),

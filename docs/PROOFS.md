@@ -98,16 +98,20 @@ lenient reader reads back exactly what the encoder wrote (`body-wrap`, `parse-ch
 
 Each was applied in place under the marker `PLANTING` (`tests/mutations_b64.py NAME`), checked
 with the crate's trial (`tools/b run //b64:jose_b64.dev` or `//pem:jose_pem.dev`), and reverted
-with `git checkout -- b64 pem`. None was caught by neither.
+with `git checkout -- b64 pem`. Each was also built, under the marker, into a stand-in driver
+without proofs (an untracked `rattle_binary` with `proved = False` over `//b64:jose_b64`,
+`//pem:jose_pem` and a copy of `cli/src/b64.rt`; never committed), on which `tests/b64.py` and
+`tests/pem.py` were run; the failure counts are theirs. None was caught by neither, and every
+one by a test as well.
 
 | Bug | Where | Caught by |
 |---|---|---|
-| **Mandatory (M5)** non-canonical base64url accepted: unused bits ignored in a final group of 2 or 3 characters (`QR` read as `QQ`), url form only | `b64/src/lib.rt` `take2`, `take3` | proof (`take2` and `take3` goal `returns`) |
-| `=` accepted at the end of url form (one trailing `=` dropped) | `b64/src/lib.rt` `decode_url` | proof (`decode_url` goal `loop-n-init`) |
-| `+` accepted in url form | `b64/src/lib.rt` `val` | proof (`val` goal `returns-clause-equal`) |
-| twin alphabet entry changed: 62 in the standard alphabet is `,` (44), in the twin's `sym` and `val` and, consistently, in the code (so every contract and the exactness theorems still hold) | `b64/specs/Rfc4648.antt`, `b64/src/lib.rt` | KATs only (`kat-enc-std-fbff`, `kat-dec-std-fbff`, `kat-accept-std-Zm_plus_v`) |
-| twin: the unused-bits rule dropped for a final group of two characters, the code following it | `b64/specs/Rfc4648.antt` `bytes2`, `b64/src/lib.rt` `take2` | exactness proof (`inv2-at` no longer type-checks: `encode_url-decode_url` is false for `QR`) and KATs (`refuse-url-QR`, `refuse-url-Zh`, `refuse-std-Zh_eq_eq`, `refuse-std-QR_eq_eq`) |
-| PEM CRLF accepted: CRs removed before reading | `pem/src/lib.rt` `decode_chain` | proof (`decode_chain` goals `returns-in-None`, `returns-then-not-filled`, `returns`) |
-| PEM lines of 65 characters (a final line of 65 included) written and accepted | `pem/src/lib.rt` `push_lines` | proof (`push_lines` goal `loop-c-preserved`) |
-| PEM: the comparison with the re-encoding skipped (whatever the lenient reader reads is accepted) | `pem/src/lib.rt` `decode_chain` | proof (`decode_chain` goal `returns`) |
-| PEM twin: `accept` without the comparison, the code following it | `pem/specs/Rfc7468.antt` `accept`, `pem/src/lib.rt` | exactness proof (`accept-cond`, `decode-encode`) and KATs (8 refusals, such as `refuse-blank-between`) |
+| **Mandatory (M5)** non-canonical base64url accepted: unused bits ignored in a final group of 2 or 3 characters (`QR` read as `QQ`), url form only | `b64/src/lib.rt` `take2`, `take3` | proof (`take2` and `take3` goal `returns`); `tests/b64.py` (516 failures: every non-canonical last character of a final group of 2 or 3, `QR`, …) |
+| `=` accepted at the end of url form (one trailing `=` dropped) | `b64/src/lib.rt` `decode_url` | proof (`decode_url` goal `loop-n-init`); `tests/b64.py` (171 failures) |
+| `+` accepted in url form | `b64/src/lib.rt` `val` | proof (`val` goal `returns-clause-equal`); `tests/b64.py` (90 failures) |
+| twin alphabet entry changed: 62 in the standard alphabet is `,` (44), in the twin's `sym` and `val` and, consistently, in the code (so every contract and the exactness theorems still hold) | `b64/specs/Rfc4648.antt`, `b64/src/lib.rt` | KATs (`kat-enc-std-fbff`, `kat-dec-std-fbff`, `kat-accept-std-Zm_plus_v`), not the proofs; `tests/b64.py` (13,622 failures) and `tests/pem.py` (1,355) |
+| twin: the unused-bits rule dropped for a final group of two characters, the code following it | `b64/specs/Rfc4648.antt` `bytes2`, `b64/src/lib.rt` `take2` | exactness proof (`inv2-at` no longer type-checks: `encode_url-decode_url` is false for `QR`) and KATs (`refuse-url-QR`, `refuse-url-Zh`, `refuse-std-Zh_eq_eq`, `refuse-std-QR_eq_eq`); `tests/b64.py` (506 failures) |
+| PEM CRLF accepted: CRs removed before reading | `pem/src/lib.rt` `decode_chain` | proof (`decode_chain` goals `returns-in-None`, `returns-then-not-filled`, `returns`); `tests/pem.py` (4 failures: the CRLF refusals) |
+| PEM lines of 65 characters (a final line of 65 included) written and accepted | `pem/src/lib.rt` `push_lines` | proof (`push_lines` goal `loop-c-preserved`); `tests/pem.py` (1,346 failures) |
+| PEM: the comparison with the re-encoding skipped (whatever the lenient reader reads is accepted) | `pem/src/lib.rt` `decode_chain` | proof (`decode_chain` goal `returns`); `tests/pem.py` (14 failures) |
+| PEM twin: `accept` without the comparison, the code following it | `pem/specs/Rfc7468.antt` `accept`, `pem/src/lib.rt` | exactness proof (`accept-cond`, `decode-encode`) and KATs (8 refusals, such as `refuse-blank-between`); `tests/pem.py` (14 failures) |
