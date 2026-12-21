@@ -9,8 +9,9 @@
   many, each hex field of odd length or with a digit that is not hex, and the command's own
   field rules (FILL 257, a negative, signed, empty or non-decimal FILL; a MODE other than `jwk`
   and `kid`; a lookup with a key of 1,951 or 1,953 bytes or a kid without a key; KEYFORM `kid`
-  without a colon or with bad hex; keys and signatures of the wrong size), two spaces, a leading
-  or trailing space, and a CR before the newline.
+  without a colon or with bad hex; keys and signatures of the wrong size; an `obj` event that is
+  unknown, empty, in another case, or whose hex is of odd length or not hex), two spaces, a
+  leading or trailing space, and a CR before the newline.
 - A line that is not UTF-8 stops the driver with exit status 1 after it has answered the line
   before (an input error).
 - Well formed: an empty line gets no answer and the driver goes on; upper- and mixed-case hex;
@@ -38,7 +39,7 @@ GOOD_ANSWER = "YWJj"
 
 # Well-formed templates, with the kind of each field after the command: h hex (or `-`),
 # n a name (any bytes), d FILL, m MODE, f KEYFORM, k a 1,952-byte key, s a 3,309-byte
-# signature, K a lookup kid (hex).
+# signature, K a lookup kid (hex), o an `obj` event list.
 TEMPLATES = [
     ("b64urlenc 616263", "h"), ("b64urldec 59574a6a", "h"), ("b64stdenc 616263", "h"), ("b64stddec 59574a6a", "h"),
     ("pemenc 3000", "h"), ("pemdec 2d", "h"),
@@ -46,7 +47,9 @@ TEMPLATES = [
     ("thumbprint " + PK, "k"), ("keyauth 61 " + PK, "hk"), ("i1verifyjws %s 61 62 %s" % (PK, SIG), "khhs"),
     ("jwskey 0a01", "n"), ("jwssignraw 0a01 0b01 61 62", "nnhh"), ("jwssign 0a01 0b01 6e 75 jwk 7b7d", "nnhhfh"),
     ("jwsverify 0 7b7d 75 jwk - -", "dhhmKk"), ("jwsverify 3 7b7d 75 kid 6b " + PK, "dhhmKk"), ("jwsnonce 7b7d", "h"),
+    ("jwscheck 7b7d", "h"), ("obj {,n:61,t:62,}", "o"),
 ]
+BAD_EVENTS = ["{,n:6,}", "{,n:6g,}", "{,x,}", "{,,}", "{,N:61,}", "TRUE", "{,}," ]
 
 
 def check(cond, what):
@@ -84,7 +87,7 @@ def main():
 
     # Unknown and empty commands.
     for line in ("foo 61", "B64URLENC 616263", "b64urlenc2 616263", "b64 616263", "jws 7b7d", "jwsverif 0 7b7d 75 jwk - -",
-                 "jwsnonces 7b7d", " ", "  ", "-", "61"):
+                 "jwsnonces 7b7d", " ", "  ", "-", "61", "OBJ -", "jwscheckx 7b7d"):
         malformed(line, "unknown or empty command")
     # Spacing.
     for line in ("b64urlenc  616263", " b64urlenc 616263", "b64urlenc 616263 ", "b64urlenc 616263\r", "b64urlenc\t616263"):
@@ -115,6 +118,9 @@ def main():
                 for bad in ("kid", "kid:", "kid:6", "kid:zz", "JWK", "x"):
                     if bad != "kid:":
                         malformed(" ".join(f[:i] + [bad] + f[i + 1:]), "%s KEYFORM %s" % (f[0], bad))
+            if k == "o":
+                for bad in BAD_EVENTS:
+                    malformed(" ".join(f[:i] + [bad] + f[i + 1:]), "%s events %s" % (f[0], bad))
     malformed("jwsverify 0 7b7d 75 kid 6b -", "jwsverify lookup with a kid and no key")
     malformed("jwsverify 0 7b7d 75 jwk - 00", "jwsverify lookup with a 1-byte key")
 
@@ -139,10 +145,14 @@ def main():
     out = wellformed(["jwsverify 256 7b7d 75 jwk - -", "jwsverify 0 7b7d 75 jwk - -", "jwsverify 0 7b7d 75 kid - " + PK],
                      "FILL 0 and 256, lookups")
     check(out == ["unreadable 256", "unreadable 0", "unreadable 0"], "FILL 0 and 256, lookups `- -` and an empty kid: %r" % out)
+    out = wellformed(["obj -", "obj {,}", "obj {,n:,t:,}", "obj [,}", "obj {,n:6A,t:6b,}", "jwscheck -"],
+                     "obj: no events, no members, empty names and strings, hex case; jwscheck of no bytes")
+    check(out == ["invalid", "object", "object -=text:-", "invalid", "object 6a=text:6b", "unreadable"],
+          "obj and jwscheck edge cases: %r" % out)
 
-    expected = {"malformed": 0, "not utf-8": 5, "well-formed": len(TEMPLATES) + 4}
+    expected = {"malformed": 0, "not utf-8": 5, "well-formed": len(TEMPLATES) + 5}
     # The malformed cases that must have run, counted from the lists above.
-    n = 11 + 5 + 3
+    n = 13 + 5 + 3
     for t, kinds in TEMPLATES:
         n += 2
         f = t.split(" ")
@@ -152,6 +162,7 @@ def main():
             n += 7 if k == "d" else 0
             n += 4 if k == "m" else 0
             n += 5 if k == "f" else 0
+            n += len(BAD_EVENTS) if k == "o" else 0
     expected["malformed"] = n
     for k, v in expected.items():
         check(counts[k] == v, "ran %d %s cases, expected %d" % (counts[k], k, v))

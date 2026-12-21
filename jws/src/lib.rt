@@ -114,6 +114,45 @@ impl Model for Checked {
     ghost Checked = { λ header payload protected payload_text signature. (header, payload, protected, payload_text, signature) };
 }
 
+/// Read-only access to every part of what `check` accepted, so that a proved program (the
+/// driver's `jwscheck`) can print the whole value.
+impl Checked {
+    #[total]
+    pub fn header(&self) -> &ProtectedHeader
+        ensures { result.now ≡ self.now.0 }
+    {
+        &self.header
+    }
+
+    #[total]
+    pub fn payload(&self) -> &[u8]
+        ensures { result.now ≡ self.now.1 }
+    {
+        self.payload.as_slice()
+    }
+
+    #[total]
+    pub fn protected(&self) -> &[u8]
+        ensures { result.now ≡ self.now.2 }
+    {
+        self.protected.as_slice()
+    }
+
+    #[total]
+    pub fn payload_text(&self) -> &[u8]
+        ensures { result.now ≡ self.now.3 }
+    {
+        self.payload_text.as_slice()
+    }
+
+    #[total]
+    pub fn signature(&self) -> &[u8]
+        ensures { result.now ≡ self.now.4 }
+    {
+        self.signature.as_slice()
+    }
+}
+
 /// A verified JWS (INTERFACES.md `JwsVerified`): its header, its payload's bytes, and the index
 /// of the `ok` Verify entry in the operation's log. That they are the body's, and that the entry
 /// is the call's own, is `verify_jws`'s postcondition.

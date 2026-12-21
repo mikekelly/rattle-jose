@@ -9,11 +9,16 @@
 //!   ENTRY and LOGLEN).
 //! - `jwsnonce BODYHEX`: `jose_jws::protected_nonce`: `unparseable`, `missing`, `nottext` or
 //!   `nonce HEX`.
+//! - `jwscheck BODYHEX`: `jose_jws::check` (R4–R8, with no key lookup and no signature check):
+//!   the whole `Checked` value, `ok jwk PUBHEX NONCEHEX URLHEX PAYLOADHEX PHEX QHEX SIGHEX` or
+//!   `ok kid KIDHEX NONCEHEX URLHEX PAYLOADHEX PHEX QHEX SIGHEX`, where P and Q are the received
+//!   `protected` and `payload` strings and SIG the signature's bytes; or the refusal's name, as
+//!   `jwsverify` prints it (`unreadable badalg badkey malformed`).
 
 use crate::text;
 use crate::Reply;
 use jose_json::same;
-use jose_jws::{protected_nonce, verify_jws, JwsError, KeyLookup, KeyRef, ProtectedNonce, Refusal};
+use jose_jws::{check, protected_nonce, verify_jws, JwsError, KeyLookup, KeyRef, ProtectedHeader, ProtectedNonce, Refusal};
 use rattle_http_shared::keys::{Public65, Sig65};
 use rattle_http_shared::sig::{self, CryptoLog, LogIds};
 
@@ -100,6 +105,27 @@ fn refusal_name(r: Refusal) -> &'static [u8] {
     }
 }
 
+/// Appends `ok jwk PUBHEX` or `ok kid KIDHEX`, then the header's nonce and url, each after a
+/// space. Partial, as the header's accessors are.
+#[partial]
+fn push_header(out: &mut Vec<u8>, h: &ProtectedHeader) {
+    match h.key() {
+        KeyRef::Jwk(pk) => {
+            push_all(out, b"ok jwk ");
+            let bytes = pk.to_bytes();
+            push_field(out, &bytes);
+        }
+        KeyRef::Kid(k) => {
+            push_all(out, b"ok kid ");
+            push_field(out, k.as_slice());
+        }
+    }
+    out.push(b' ');
+    push_field(out, h.nonce());
+    out.push(b' ');
+    push_field(out, h.url());
+}
+
 /// The answer to a request whose fields (split by single spaces) are `fields`. Partial, as the
 /// I1 wrapper's `new_log` and `verify_jws` are.
 #[partial]
@@ -125,6 +151,30 @@ pub fn answer(ids: &mut LogIds, fields: &[Vec<u8>]) -> Reply {
                 push_all(&mut out, b"nonce ");
                 push_field(&mut out, n.as_slice());
             }
+        }
+        return Reply::Line(out);
+    }
+    if text::same(name, b"jwscheck") {
+        if fields.len() != 2 {
+            return Reply::Malformed;
+        }
+        let body = match text::field(fields[1].as_slice()) {
+            Some(b) => b,
+            None => return Reply::Malformed,
+        };
+        match check(body.as_slice()) {
+            Ok(c) => {
+                push_header(&mut out, c.header());
+                out.push(b' ');
+                push_field(&mut out, c.payload());
+                out.push(b' ');
+                push_field(&mut out, c.protected());
+                out.push(b' ');
+                push_field(&mut out, c.payload_text());
+                out.push(b' ');
+                push_field(&mut out, c.signature());
+            }
+            Err(r) => push_all(&mut out, refusal_name(r)),
         }
         return Reply::Line(out);
     }
@@ -178,22 +228,7 @@ pub fn answer(ids: &mut LogIds, fields: &[Vec<u8>]) -> Reply {
     fill(&mut log, n);
     match verify_jws(&mut log, body.as_slice(), url.as_slice(), &lookup) {
         Ok(v) => {
-            let h = v.header();
-            match h.key() {
-                KeyRef::Jwk(pk) => {
-                    push_all(&mut out, b"ok jwk ");
-                    let bytes = pk.to_bytes();
-                    push_field(&mut out, &bytes);
-                }
-                KeyRef::Kid(k) => {
-                    push_all(&mut out, b"ok kid ");
-                    push_field(&mut out, k.as_slice());
-                }
-            }
-            out.push(b' ');
-            push_field(&mut out, h.nonce());
-            out.push(b' ');
-            push_field(&mut out, h.url());
+            push_header(&mut out, v.header());
             out.push(b' ');
             push_field(&mut out, v.payload());
             out.push(b' ');

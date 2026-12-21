@@ -1,0 +1,125 @@
+//! The driver's command over `jose_obj`, which the verifier otherwise reaches only through
+//! `jose_jws` (on event lists that `jose_json::parse` gives):
+//!
+//! - `obj EVENTS`: `jose_obj::object` on the event list EVENTS, written as `json` prints events
+//!   but joined by `,` (`{` BeginObj, `[` BeginArr, `}` Close, `n:HEX` Name, `t:HEX` Text,
+//!   `true`, `false`, `null`; HEX in either case, and empty for no bytes), or `-` for no events.
+//!   Answer: `invalid`, or `object` followed by one field per member: `NAME=text:VALUE`,
+//!   `NAME=flat:PAIRS` or `NAME=other`, with NAME and VALUE in hex (`-` for no bytes) and PAIRS
+//!   the flat object's pairs `K/V` (each in hex, `-` for no bytes) joined by `,`, or `-` for none.
+
+use crate::text;
+use crate::Reply;
+use jose_json::Event;
+use jose_obj::Val;
+
+/// Appends `bytes` as they are.
+fn push_all(out: &mut Vec<u8>, bytes: &[u8]) {
+    for &b in bytes {
+        out.push(b);
+    }
+}
+
+/// Appends `bytes` in hex, or `-` if there are none.
+fn push_field(out: &mut Vec<u8>, bytes: &[u8]) {
+    if bytes.len() == 0 {
+        out.push(b'-');
+    } else {
+        text::push_hex(out, bytes);
+    }
+}
+
+/// The event that `token` names, or None.
+fn event(token: &[u8]) -> Option<Event> {
+    if text::same(token, b"{") {
+        return Some(Event::BeginObj);
+    }
+    if text::same(token, b"[") {
+        return Some(Event::BeginArr);
+    }
+    if text::same(token, b"}") {
+        return Some(Event::Close);
+    }
+    if text::same(token, b"true") {
+        return Some(Event::True);
+    }
+    if text::same(token, b"false") {
+        return Some(Event::False);
+    }
+    if text::same(token, b"null") {
+        return Some(Event::Null);
+    }
+    if token.len() < 2 || token[1] != b':' {
+        return None;
+    }
+    let bytes = match text::unhex(token.split_at(2).1) {
+        Some(b) => b,
+        None => return None,
+    };
+    if token[0] == b'n' {
+        Some(Event::Name(bytes))
+    } else if token[0] == b't' {
+        Some(Event::Text(bytes))
+    } else {
+        None
+    }
+}
+
+/// The answer to a request whose fields (split by single spaces) are `fields`.
+pub fn answer(fields: &[Vec<u8>]) -> Reply {
+    if fields.len() == 0 {
+        return Reply::NotMine;
+    }
+    if !text::same(fields[0].as_slice(), b"obj") {
+        return Reply::NotMine;
+    }
+    if fields.len() != 2 {
+        return Reply::Malformed;
+    }
+    let mut evs: Vec<Event> = Vec::new();
+    if !text::same(fields[1].as_slice(), b"-") {
+        let tokens = text::split(fields[1].as_slice(), b',');
+        for token in &tokens {
+            match event(token.as_slice()) {
+                Some(e) => evs.push(e),
+                None => return Reply::Malformed,
+            }
+        }
+    }
+    let mut out = Vec::new();
+    match jose_obj::object(evs.as_slice()) {
+        None => push_all(&mut out, b"invalid"),
+        Some(members) => {
+            push_all(&mut out, b"object");
+            for m in &members {
+                out.push(b' ');
+                push_field(&mut out, m.0.as_slice());
+                out.push(b'=');
+                match &m.1 {
+                    Val::VText(s) => {
+                        push_all(&mut out, b"text:");
+                        push_field(&mut out, s.as_slice());
+                    }
+                    Val::VFlat(kvs) => {
+                        push_all(&mut out, b"flat:");
+                        if kvs.len() == 0 {
+                            out.push(b'-');
+                        }
+                        let mut first = true;
+                        for kv in kvs {
+                            if !first {
+                                out.push(b',');
+                            }
+                            first = false;
+                            push_field(&mut out, kv.0.as_slice());
+                            out.push(b'/');
+                            push_field(&mut out, kv.1.as_slice());
+                        }
+                    }
+                    Val::VOther => push_all(&mut out, b"other"),
+                }
+            }
+        }
+    }
+    Reply::Line(out)
+}

@@ -7,10 +7,10 @@
 //!
 //! Each line of input is one request and gets one line of output. Fields are separated by
 //! single spaces; byte strings are hex (either case in, lower case out), `-` for no bytes. The
-//! commands are documented in each area's module: `b64` (base64 and PEM), `json`, `jws`
-//! (verification, the protected nonce, signing, the thumbprint). A malformed request stops the
-//! driver with exit status 2; an input or output error (including a line that is not UTF-8)
-//! gives status 1.
+//! commands are documented in each area's module: `b64` (base64 and PEM), `json`, `obj` (the
+//! members of an event list), `jws` (verification, `check`, the protected nonce, signing, the
+//! thumbprint). A malformed request stops the driver with exit status 2; an input or output
+//! error (including a line that is not UTF-8) gives status 1.
 
 #![targets("x86_64-linux")]
 #![total]
@@ -131,6 +131,7 @@ pub enum Reply {
 mod b64;
 mod json;
 mod jws;
+mod obj;
 mod sign;
 mod thumb;
 
@@ -149,6 +150,10 @@ fn answer(ids: &mut rattle_http_shared::sig::LogIds, line: &[u8]) -> Option<Vec<
         reply => return finish(reply),
     }
     match json::answer(fields.as_slice()) {
+        Reply::NotMine => {}
+        reply => return finish(reply),
+    }
+    match obj::answer(fields.as_slice()) {
         Reply::NotMine => {}
         reply => return finish(reply),
     }

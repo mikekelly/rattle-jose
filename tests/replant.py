@@ -21,7 +21,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 # script, bug -> (proof targets, tests run when code changes; [] = the code is unchanged)
 AREAS = {
     "json": (["//json:jose_json"], ["json"]),
-    "obj": (["//obj:jose_obj"], ["jws"]),
+    "obj": (["//obj:jose_obj"], ["obj", "jws"]),
     "b64": (["//b64:jose_b64", "//pem:jose_pem"], ["b64", "pem"]),
     "thumb": (["//thumb:jose_thumb"], ["thumbprint"]),
     "jws": (["//jws:jose_jws"], ["jws", "interop"]),
@@ -31,7 +31,7 @@ TWIN_ONLY = {("json", "twin-duplicate"), ("json", "twin-depth"), ("obj", "twin-f
 UNPROVED = ('    whole_program = True,\n', '    whole_program = True,\n    proved = False,\n')
 
 
-def run(cmd, cwd, env=None, timeout=3600):
+def run(cmd, cwd, env=None, timeout=21600):
     p = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, timeout=timeout)
     return p.returncode, p.stdout + p.stderr
 

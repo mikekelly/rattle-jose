@@ -21,7 +21,12 @@ ML-DSA: `openssl pkeyutl -rawin`).
     account KID → `jwskey`'s key for a kid header), at FILL 0 and 255; the answer must be
     exactly `ok` with the key or kid, nonce, url and payload that were signed, ENTRY FILL and
     LOGLEN FILL + 1. The same body in the other MODE must be `wrongform`, and with another
-    expected url `wrongurl`.
+    expected url `wrongurl`. Then the whole `Checked` value: `jwscheck` (jose_jws::check) on
+    each body must answer exactly the key or kid, nonce, url and payload that were signed, P
+    (the canonical header for them, which is also the body's `protected`), Q (base64url of the
+    payload, the body's `payload`) and s (the 3,309 bytes that OpenSSL verified over P.Q in
+    (a)): the equation `check (serialize P Q (encode_url s)) ≡ Ok ((nonce, url, key), payload,
+    P, Q, s)` of sign/lemmas/RoundTrip.antt, on the executable.
 
 Three driver keys and three OpenSSL keys; payloads of 0 (POST-as-GET), 2 (`{}`), 59, 1,000 and
 12,288 bytes; both jwk and kid forms for each key and payload. Files only in a private temporary
@@ -178,9 +183,26 @@ def main():
     for line, w, g in zip(rlines, rwant, J.answers(rlines)):
         sec("c", g == w, "round trip jwssign → jwsverify: want %s, got %s" % (w[:100], g[:100]))
 
+    # ---- (c) the whole Checked value of each jwssign body, by jwscheck
+    clines, cwant = [], []
+    for n, form, nonce, pl, body in bodies:
+        env = json.loads(body)
+        P, Q, sig = env["protected"].encode("ascii"), env["payload"].encode("ascii"), unb64u(env["signature"])
+        if form == "jwk":
+            canonical, head = header(nonce=nonce, url=URL, pub=pubs[n]), "ok jwk %s" % hx(pubs[n])
+        else:
+            canonical, head = header(nonce=nonce, url=URL, kid=KID), "ok kid %s" % hx(KID)
+        sec("c-check", P == b64u(canonical) and Q == b64u(pl),
+            "jwssign %s %s payload %d bytes: P or Q is not the canonical encoding of what was signed" % (n, form[:3], len(pl)))
+        clines.append("jwscheck %s" % hx(body))
+        cwant.append("%s %s %s %s %s %s %s" % (head, hx(nonce), hx(URL), hx(pl), hx(P), hx(Q), hx(sig)))
+    for line, w, g in zip(clines, cwant, J.answers(clines)):
+        sec("c-check", g == w, "jwscheck on a jwssign body: want %s, got %s" % (w[:100], g[:100]))
+
     n_sign = len(names) * len(pls) * len(forms)
     want = {"keys": len(names) + 1, "a": 7 * n_sign, "a-raw": 2 * len(names) * len(pls),
-            "b-jwsverify": 3 * len(pls) * 2 * 2, "b-i1verifyjws": 3 * len(pls) * 2 * 3, "c": 4 * n_sign}
+            "b-jwsverify": 3 * len(pls) * 2 * 2, "b-i1verifyjws": 3 * len(pls) * 2 * 3, "c": 4 * n_sign,
+            "c-check": 2 * n_sign}
     for name, n in want.items():
         check(section.get(name, 0) == n, "section %s completed %d checks, expected %d" % (name, section.get(name, 0), n))
     print("sections: " + ", ".join("%s %d/%d" % (k, section.get(k, 0), want[k]) for k in want))

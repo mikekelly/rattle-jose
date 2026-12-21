@@ -78,6 +78,12 @@ BUGS = {
            [(CODE, "    if log.len() >= LOG_LIMIT {\n        return Err(JwsError::LogFull);\n    }\n", "")]),
     "PRIV": ("twin: `priv` admitted in `akp` (four members counted), the code unchanged",
              [(TWIN, "akp kvs =\n  cond (eqb (length kvs) 3)", "akp kvs =\n  cond (eqb (length kvs) 4)")]),
+    "CHK": ("`Checked::payload_text` answers the received `protected` string (an accessor added on 21 Dec "
+            "2026 for the driver's `jwscheck`)",
+            [(CODE, "    pub fn payload_text(&self) -> &[u8]\n        ensures { result.now ≡ self.now.3 }\n    {\n"
+                    "        self.payload_text.as_slice()\n",
+              "    pub fn payload_text(&self) -> &[u8]\n        ensures { result.now ≡ self.now.3 }\n    {\n"
+              "        self.protected.as_slice()\n")]),
     "R67": ("R6 and R7 in the wrong order in the code (a bad jwk refused before a bad alg)",
             [(CODE,
               "    if !alg_ok(r.2.as_slice()) {\n        return Err(Refusal::BadSignatureAlgorithm);\n    }\n"
