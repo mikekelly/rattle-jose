@@ -42,6 +42,13 @@ jose_json::{parse, write_text, utf8_ok}; jose_obj::{object, lookup, lookup_text}
 
 ## Reproducing
 
+**Checkouts.** Only a sibling checkout of [Rattle](https://github.com/anthropics/rattle) at
+`3237c1496bb7566637d2bacf51c67d8c984d4e56` is needed next to this repository (`../rattle/rattle`);
+every other dependency, rattle-sha2 and the rattle-http shared crate included, is fetched by Bazel
+from its pinned GitHub commit. `tools/b` is the programme's build-host wrapper (it takes
+rattle-http's `tools/slice-lock`); elsewhere run `bazel build //cli:josecli` directly. Paths under
+`/home/ubuntu/code` in these documents refer to that build host and are not published.
+
 ```sh
 sha256sum ../rattle/rattle/build/rattle      # f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0
 tools/b build //cli:josecli                   # the verdict: slice-lock 8-15, proofs of every crate

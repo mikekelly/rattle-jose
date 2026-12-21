@@ -15,23 +15,25 @@ local_path_override(
     path = "../rattle/rattle",
 )
 
-# SHA-256 (FIPS 180-4) for JWK thumbprints (RFC 7638, RFC 9964 §6), from rattle-sha2's local
-# `sha256` branch worktree (CONVENTIONS.md: unpublished siblings by local_path_override). It
-# replaces the programme pin c8a2f37 for C and its consumers; the branch adds SHA-256 to that
-# commit and changes nothing else that this graph uses.
+# SHA-256 (FIPS 180-4) for JWK thumbprints (RFC 7638, RFC 9964 §6), from rattle-sha2's main,
+# which gained one-shot SHA-256 at 917a2f2 on top of the earlier programme pin c8a2f37 (nothing
+# else that this graph uses changed).
 bazel_dep(name = "rattle_sha2")
-local_path_override(
+git_override(
     module_name = "rattle_sha2",
-    path = "../rattle-sha2-sha256",
+    commit = "917a2f28aa20026a19ffb1c5fb2e102ed3e6b0c3",
+    remote = "https://github.com/mikekelly/rattle-sha2.git",
 )
 
 # The shared crate (rattle-http/shared: role-typed ML-DSA keys, the CryptoLog and its signing
-# and verification wrappers, INTERFACES.md I0/I1), unpublished, at the committed revision that
-# passed the I1 demonstrator gate (rattle-http e8a359b; WORKSTREAMS.md F-I1-GATE).
+# and verification wrappers, INTERFACES.md I0/I1), fetched from GitHub. shared/ at this commit is
+# unchanged since rattle-http fbe939b (after the I1 demonstrator gate e8a359b and F-R1).
 bazel_dep(name = "rattle_http_shared")
-local_path_override(
+git_override(
     module_name = "rattle_http_shared",
-    path = "../rattle-http/shared",
+    commit = "bfbd2d467a771b83264cb9a32ebc3b33198af12c",
+    remote = "https://github.com/mikekelly/rattle-http.git",
+    strip_prefix = "shared",
 )
 
 # The shared crate's dependencies, restated at the root with the programme pin set: the root's
