@@ -13,7 +13,8 @@ Rattle
   - MODULE.bazel repeats, modified, the Rust toolchain settings of rattle/MODULE.bazel.
   - .bazelrc repeats some settings of rattle/.bazelrc.
 
-Ported files are listed one by one in SOURCES.md and docs/PORTING.md.
+No source file is ported from another project: docs/PORTING.md says, area by area, what was
+read and written anew, and SOURCES.md, which would list ported files one by one, has no rows.
 
 RFC 9964 code components (test data and known answers)
   Copyright (c) 2026 IETF Trust and the persons identified as the document authors. All rights

@@ -178,6 +178,17 @@ The code mirrors the twin's fuel (`members` gets the number of events after the 
 counter, so no fuel-adequacy proof is needed; `skip` (internal) requires `1 ≤ i`, which bounds
 its depth counter below the address space.
 
+**Direct tests (21 December 2026).** The verifier reaches `object` only on event lists that
+`jose_json::parse` gives, where a flat reader that takes a member object with a non-string value
+gives the same refusal as one that does not, and where nothing ever follows the object's Close.
+So until now no test could see two of the plants below. The driver's `obj EVENTS` runs `object` on
+any event list, and `tests/obj.py` compares it with a Python transliteration of the twin: 24
+written cases (member objects whose values are literals, arrays or objects; events after the
+Close; lists that are not one object), the event lists of random documents, parsed by the
+driver's `json` (with and without a Close appended), and 4,000 random lists per seed. Seed 1:
+24, 588 and 4,000 lists; seed 2: 24, 532 and 4,000; 0 failures. Re-measured with the plants
+("Re-measurement of 21 December 2026", at the end), it fails on both.
+
 **Historical: this first campaign was run in place in the shared checkout under a worker's marker,
 before the disposable-copy rule was enforced here; every bug below was re-measured in a disposable
 copy on 20 December 2026 ("Re-measurement in a disposable copy", at the end).**
@@ -260,9 +271,19 @@ pass:
 | `interop.py` | OpenSSL 3.5.5 ML-DSA-65 both ways, over the exact ASCII P.Q. (a) 30 `jwssign` bodies (three keys, jwk and kid forms, payloads of 0, 2, 59, 1,000 and 12,288 bytes) taken apart by Python's `json` and `base64`, and verified by OpenSSL with the SPKI built from `jwskey`. 15 `jwssignraw` signatures verified the same way. (b) 30 OpenSSL signatures accepted by `jwsverify` with the header's values, and by `i1verifyjws`. (c) The round trip: each of the 30 `jwssign` bodies, unchanged, through `jwsverify` with its form's route and lookup, at FILL 0 and 255; the answer must be exactly `ok` with the signed key or kid, nonce, url and payload. The other MODE gives `wrongform`, another url `wrongurl`. A changed message is refused in each direction | 75 signatures, 30 round trips, 520 checks, 0 failures |
 | `protocol.py` | 146 malformed requests (unknown commands, spacing, for every command one field too few and too many, odd-length and non-hex hex, wrong key and signature sizes, FILL 257 and other bad FILLs, bad MODE and KEYFORM, bad lookups), each answered by exit 2 after the line before; 5 non-UTF-8 lines, each answered by exit 1 after the line before; 21 well-formed groups (empty lines, hex case, `-`, no final newline, empty input, FILL 0 and 256, lookups `- -` and an empty kid) | 0 failures |
 
-(c) is the executable check of the signing round trip (`sign/lemmas/RoundTrip.antt`). It
-compares what `jwsverify` returns (header values and payload), not the components and
-signature themselves; the full `Checked` equation is not tested here.
+(c) is the executable check of the signing round trip (`sign/lemmas/RoundTrip.antt`). As run
+above it compared what `jwsverify` returns (header values and payload), not the components and
+signature themselves.
+
+**Since 21 December 2026** (`218adf9`; josecli SHA-256
+`c9e9eea5cdf914c2585e9475aafa1306474adb3254e626e4418731e624c19f60`), (c) also checks the full
+`Checked` equation on the executable: for each of the 30 `jwssign` bodies, the body's P must be
+the canonical header for the signed nonce, url and key, and Q the base64url of the payload, and
+the driver's new `jwscheck` (jose_jws::check, through the new accessors of `Checked`) must print
+exactly ((nonce, url, key), payload, P, Q, s), with s the 3,309 bytes OpenSSL verified in (a):
+60 more checks, so 581 in all, 0 failures. `protocol.py` covers `jwscheck` and `obj` too (161
+malformed requests, 5 non-UTF-8 lines, 24 well-formed groups, 0 failures), and `jws.py` gives
+the same counts as above for both seeds.
 
 Which written cases target the plan's planted bugs:
 - M1 (re-serialized header): "whitespace header with the canonical header's signature", "reordered header …", and the ok cases of headers with whitespace or another member order.
@@ -343,8 +364,8 @@ first campaign's.
 | json | trailing | fails: `parse` goal left open | json.py 227 |
 | json | twin-duplicate | fails: a known answer or a stated equation no longer checks | — (twin only; the code is unchanged) |
 | json | twin-depth | fails: a known answer or a stated equation no longer checks | — (twin only; the code is unchanged) |
-| obj | flat-any | fails: `flat` goal left open | jws.py 0 — **no test sees it** |
-| obj | trailing | fails: `object` goal left open | jws.py 0 — **no test sees it** |
+| obj | flat-any | fails: `flat` goal left open | jws.py 0 — **no test sees it** (until `tests/obj.py`, 21 Dec: below) |
+| obj | trailing | fails: `object` goal left open | jws.py 0 — **no test sees it** (until `tests/obj.py`, 21 Dec: below) |
 | obj | lookup-next | fails: `lookup` goal left open | jws.py 1598 |
 | obj | twin-flat | fails: a known answer or a stated equation no longer checks | — (twin only; the code is unchanged) |
 | b64 | M5 | fails: `take2` goal left open | b64.py 516, pem.py 0 |
@@ -379,6 +400,31 @@ first campaign's.
 
 No bug is caught by neither. Invisible to every test, as before: jws M3 (masked by `header_of`'s count;
 M3b, measured in a disposable copy, reaches acceptance and is caught), M8d (the purpose is not printed),
-the twin-only plants, and obj `flat-any` and `trailing` (the verifier's corpus cannot reach them).
+the twin-only plants, and obj `flat-any` and `trailing` (the verifier's corpus cannot reach them;
+`tests/obj.py` has seen both since 21 December, below).
 New since the first campaign: obj `lookup-next` now also fails 1,598 jws.py checks, and the interop
 round trips catch M2 and M9.
+
+## Re-measurement of 21 December 2026
+
+The plants that the new tests can reach, and the new accessor's own plant, applied by the shared
+checkout's `tests/mutations_obj.py` and `mutations_jws.py` to a disposable worktree at `218adf9`
+by `tests/replant.py` (each Bazel command through the CPU lock), with the driver built there
+without proofs for the tests; the copy and its output base were removed afterwards. Raw results:
+[plants-remeasured-2026-12-21.jsonl](plants-remeasured-2026-12-21.jsonl).
+
+| Script | Bug | Proof build | Tests (failures) |
+|---|---|---|---|
+| obj | flat-any | fails: `flat` goal `loop-j-preserved` left open | obj.py 155, jws.py 0 |
+| obj | trailing | fails: `object` goal `returns-then-i-len-2` left open | obj.py 566, jws.py 0 |
+| jws | M8d | fails: the hand answer for `verify_jws` no longer type-checks (no `verify_jws-ok` fact), and goal `returns-then-not-ok-clause-bad` is left open | jws.py 0, interop.py 0 — **still no test sees it** |
+| jws | CHK: `Checked::payload_text` answers the `protected` string | fails: `impl-Checked-payload_text` goal `returns` left open | jws.py 0, interop.py 30 (each `jwscheck` round trip) |
+
+`flat-any` and `trailing` are now seen by `tests/obj.py`. M8d is not, and cannot be from this
+repository at the pinned shared crate: the plant changes only the purpose of the log entry that
+`verify_jws` appends, the verdict being the same, and a `CryptoLog` exposes only `id()` and
+`len()`, so no program outside rattle-http's `shared/` can read an entry's purpose. Making M8d
+visible to a test needs a public accessor there (for example `CryptoLog::purpose(i) ->
+Option<Purpose>` with a contract over `entries`) and a new `rattle_http_shared` pin; until then
+the proof alone refuses it. Invisible to every test, then: jws M3 (masked by `header_of`'s count;
+M3b reaches acceptance and is caught), M8d, and the twin-only plants.

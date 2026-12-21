@@ -2,7 +2,10 @@
 
 *A historical record. The claims table it places in the README is now in [CLAIMS.md](CLAIMS.md),
 and rattle-sha2's `sha256` branch and worktree, described here as unmerged and unpushed, has
-since landed on rattle-sha2's `main` (`917a2f2`).*
+since landed on rattle-sha2's `main` (`917a2f2`). The plan to port Verilith's base64
+`scalar.rs` and keep ported files in `third_party/verilith/` was not carried out: nothing was
+ported ([PORTING.md](PORTING.md)), that directory was never created, and SOURCES.md has no
+rows. The rows below that say otherwise are marked.*
 
 Revision 2, 20 December 2026, 19:45 UTC (revision 1: 17:55 UTC, reviewed by Astra as C-R1,
 `docs/REVIEWS.md`). Author: the C lead. Time box: 21 Dec 00:30 UTC.
@@ -69,7 +72,7 @@ header selects, and if the decision consumes the primitive's verdict through the
 
 | Deliverable | Repository | Consumers |
 |---|---|---|
-| One-shot SHA-256, proved against a FIPS 180-4 twin, 2^61 − 1-byte bound | rattle-sha2, branch `sha256`, worktree `../rattle-sha2-sha256` (never merged to `main`, never pushed) | C (thumbprint), F (fingerprints, H-SHA256) |
+| One-shot SHA-256, proved against a FIPS 180-4 twin, 2^61 − 1-byte bound | rattle-sha2, branch `sha256`, worktree `../rattle-sha2-sha256` (never merged to `main`, never pushed — *at the time: it is on `main` since `917a2f2`*) | C (thumbprint), F (fingerprints, H-SHA256) |
 | base64url (unpadded, canonical) and standard base64 (padded, canonical) | rattle-jose `b64/` (`jose_b64`) | C, F (nonces, tokens, key authorization) |
 | Strict-LF PEM for `CERTIFICATE` (D-P1) | rattle-jose `pem/` (`jose_pem`) | F (chain download, client) |
 | The bounded JSON subset | rattle-jose `json/` (`jose_json`) | C, F (typed payload decode) |
@@ -86,14 +89,14 @@ House style (CONVENTIONS.md "Layout"). Crate names carry the `jose_` prefix; `sh
 
 | Path | Crate | Holds |
 |---|---|---|
-| `b64/` | `jose_b64` | twin `specs/Rfc4648.antt` (encode both forms; canonical decode; exactness theorems), `src/lib.rt` (encode/decode, scalar, ported from Verilith `text` base64 `scalar.rs`), proofs |
+| `b64/` | `jose_b64` | twin `specs/Rfc4648.antt` (encode both forms; canonical decode; exactness theorems), `src/lib.rt` (encode/decode, scalar, ported from Verilith `text` base64 `scalar.rs` — *not done: written from the twin instead, PORTING.md*), proofs |
 | `pem/` | `jose_pem` | twin `specs/Rfc7468.antt` (the strict form of PROFILE "PEM"), `src/lib.rt`, proofs; depends on `jose_b64` |
 | `json/` | `jose_json` | twin `specs/Rfc8259.antt` (the bounded subset as a total parser to an event list), `src/lib.rt` (parser, string writer), proofs, `specs/Kats.antt` |
 | `jws/` | `jose_jws` | twin `specs/Jws.antt` (`decode`, `Accepts`, `check`, `signing_input`, `sig`, `thumbprint_input`, the refusal order), `src/{lib,jwk,verify,sign}.rt`, proofs; depends on the three crates above, `rattle_http_shared` and rattle-sha2's `sha2` |
 | `cli/` | binary `josecli` | the proved driver; one module per area (`cli/src/{b64,pem,json,jws}.rt`), one dispatch in `main.rt` |
 | `tests/*.py` | | run `bazel-bin/cli/josecli` under `python3 -I` |
 | `testdata/` | | RFC 9964 Appendix A.1 examples, extracted; OpenSSL interop fixtures; `SOURCES.md` |
-| `third_party/verilith/` | | the ported Verilith files, unchanged, for side-by-side reading |
+| `third_party/verilith/` | | the ported Verilith files, unchanged, for side-by-side reading — *not created: nothing was ported (PORTING.md)* |
 
 In rattle-sha2's worktree: `fips180/specs/Sha256.antt` (32-bit twin), `sha2/src/hacl256.rt`
 (port), `sha2/proofs/*256*.antt`, `pub fn sha256` in `sha2/src/lib.rt`, driver commands,

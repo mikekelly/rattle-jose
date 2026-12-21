@@ -19,8 +19,8 @@ Every other dependency is fetched by Bazel from its pinned GitHub commit (`MODUL
 
 | Dependency | Pin | Note |
 |---|---|---|
-| [rattle-sha2](https://github.com/mikekelly/rattle-sha2) | `917a2f28aa20026a19ffb1c5fb2e102ed3e6b0c3` | `main`, which gained one-shot SHA-256 at `917a2f2`; the results in HANDOFF were first measured on its `sha256` branch (`cd39a31`, code as at `bdeba18`) |
-| [rattle-http](https://github.com/mikekelly/rattle-http) `shared/` | `bfbd2d467a771b83264cb9a32ebc3b33198af12c` | the shared crate; `shared/` is unchanged since rattle-http `fbe939b`, where the results in HANDOFF were measured |
+| [rattle-sha2](https://github.com/mikekelly/rattle-sha2) | `917a2f28aa20026a19ffb1c5fb2e102ed3e6b0c3` | `main`, which gained one-shot SHA-256 at `917a2f2`; the last result in HANDOFF (21 December 2026) is at this pin, and the first results were measured on its `sha256` branch (`cd39a31`, code as at `bdeba18`) |
+| [rattle-http](https://github.com/mikekelly/rattle-http) `shared/` | `bfbd2d467a771b83264cb9a32ebc3b33198af12c` | the shared crate; `shared/` is unchanged since rattle-http `fbe939b`, where the first results in HANDOFF were measured; the last is at this pin |
 | [rattle-mldsa](https://github.com/mikekelly/rattle-mldsa) | `f36032f` | through the shared crate |
 | [rattle-sha3](https://github.com/mikekelly/rattle-sha3) | `74185fa` | through the shared crate |
 
@@ -32,8 +32,8 @@ The tests need Python 3 and, for `tests/pem.py`, `tests/jws.py` and `tests/inter
 ```sh
 sha256sum ../rattle/rattle/build/rattle      # f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0
 bazel build //cli:josecli                     # the verdict: the proofs of every crate
-for t in b64 pem json thumbprint rfc9964 sign protocol jws interop; do python3 -I tests/$t.py; done
-python3 -I tests/jws.py 2                     # the second seed
+for t in b64 pem json thumbprint rfc9964 sign protocol jws interop obj; do python3 -I tests/$t.py; done
+python3 -I tests/jws.py 2; python3 -I tests/obj.py 2   # the second seeds
 ```
 
 The tests drive `bazel-bin/cli/josecli`; `JOSECLI=path` names another driver (`tests/json.py`
@@ -61,14 +61,17 @@ the driver its verdict. Each test script exits 0 and ends by reporting no failur
 | `thumbprint` | 90 checks |
 | `rfc9964` | 12 checks |
 | `sign` | 347 requests |
-| `protocol` | 146 malformed requests, 5 lines that are not UTF-8, 21 groups |
+| `protocol` | 161 malformed requests, 5 lines that are not UTF-8, 24 groups |
 | `jws` | 905 cases (seed 1: 3,764 checks; seed 2: 3,744) |
-| `interop` | 75 signatures, 30 round trips, 520 checks |
+| `interop` | 75 signatures, 30 round trips, 581 checks (with the whole `Checked` value of each round trip) |
+| `obj` | seed 1: 24 written cases, 588 document event lists, 4,000 random event lists; seed 2: 24, 532, 4,000 |
 
-The driver's SHA-256 at the last recorded revision (`fa628ed`) is
-`b695545c04398e106c7ddc6abac056a30a5f4b52f603a799c60d4c5a474bcd93`, and it was
-unchanged, with all suites passing, when the dependencies were re-pinned to their GitHub commits
-(`eef5c6a`).
+The driver's SHA-256 at `218adf9` (21 December 2026, with the pins above; later commits change
+only documents) is
+`c9e9eea5cdf914c2585e9475aafa1306474adb3254e626e4418731e624c19f60`; every suite above passed on
+it. It changed from `b695545c04398e106c7ddc6abac056a30a5f4b52f603a799c60d4c5a474bcd93` (`fa628ed`,
+unchanged at `eef5c6a`, when the dependencies were re-pinned to their GitHub commits) because the
+driver gained the `obj` and `jwscheck` commands and `jose_jws` the accessors of `Checked`.
 
 ## Planted bugs
 

@@ -38,8 +38,9 @@ Status words are those of the [claims table](docs/CLAIMS.md#the-claims-table).
 - **Reviewed**: that the JWS twin says what the profile and RFC 7515/8555/9964 say, within the
   profile's closed member sets ([docs/SPEC-REVIEW.md](docs/SPEC-REVIEW.md)).
 - **Tested only**: the RFC 9964 Appendix A.1 vectors; a conformance corpus of 905 cases per seed;
-  OpenSSL 3.5.5 ML-DSA-65 interop over the exact signing input, in both directions; differential
-  tests of the codecs and JSON against Python.
+  OpenSSL 3.5.5 ML-DSA-65 interop over the exact signing input, in both directions, with the
+  whole `check` value of each signed body; differential tests of the codecs and JSON against
+  Python, and of `jose_obj::object` on any event list against its twin.
 - **Deviations**: ML-DSA-65 only (D-A3); closed JOSE member sets where the RFCs require ignoring
   unknown members (D-J1); strict-LF PEM (D-P1); no JSON numbers
   ([all of them](docs/CLAIMS.md#deviations-and-profile-restrictions)).
@@ -48,16 +49,16 @@ Every planted bug, with what caught it, is in [docs/PROOFS.md](docs/PROOFS.md).
 
 ## Quick start
 
-You need Bazel (the version in `.bazelversion`), x86-64 Linux, Python 3, OpenSSL 3.5 for the
-tests, and a sibling checkout of [Rattle](https://github.com/anthropics/rattle) at commit
-`3237c1496bb7566637d2bacf51c67d8c984d4e56` with its compiler built, so that `../rattle/rattle`
-resolves from this repository. Bazel fetches every other dependency from its pinned GitHub commit.
+You need Bazel (the version in `.bazelversion`), x86-64 Linux, Python 3, OpenSSL 3.5.5 (with
+ML-DSA) for the tests, and a sibling checkout of [Rattle](https://github.com/anthropics/rattle) at
+commit `3237c1496bb7566637d2bacf51c67d8c984d4e56` with its compiler built, so that
+`../rattle/rattle` resolves from this repository. Bazel fetches every other dependency from its pinned GitHub commit.
 
 ```sh
 sha256sum ../rattle/rattle/build/rattle      # f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0
 bazel build //cli:josecli                     # the verdict: the proofs of every crate
-for t in b64 pem json thumbprint rfc9964 sign protocol jws interop; do python3 -I tests/$t.py; done
-python3 -I tests/jws.py 2                     # the second seed
+for t in b64 pem json thumbprint rfc9964 sign protocol jws interop obj; do python3 -I tests/$t.py; done
+python3 -I tests/jws.py 2; python3 -I tests/obj.py 2   # the second seeds
 ```
 
 The build exits 0 once every proof is checked. Each test exits 0 and ends by reporting no
@@ -72,6 +73,7 @@ pub fn verify_jws<K: KeyLookup>(log: &mut CryptoLog, body: &[u8], expected_url: 
     -> Result<JwsVerified, JwsError>              // JwsError = Refused(Refusal) | LogFull | BadSignature
 pub fn protected_nonce(body: &[u8]) -> ProtectedNonce   // F's rows 4–5, the same first step
 pub fn check(body: &[u8]) -> Result<Checked, Refusal>   // rows 4, 6, 7, 8
+// Checked::{header, payload, protected, payload_text, signature}: its five parts
 // jose_sign: the client's signing
 pub fn sign_jws(log, k: &AccountKey, nonce, url, key: &SignKey, payload, rnd: Rnd32) -> Result<Vec<u8>, SignJwsError>
 // jose_thumb: RFC 7638 / RFC 9964 §6 thumbprint, RFC 8555 §8.1 key authorization
