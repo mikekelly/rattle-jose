@@ -1,8 +1,8 @@
 rattle-jose
 Copyright (c) 2026 Mike Kelly. MIT License: LICENSE
 
-It builds on rattle-sha2 (SHA-256, from its local `sha256` branch), rattle-mldsa and rattle-sha3
-(through rattle-http's shared crate), and on rattle-http/shared (local); their own NOTICE files
+It builds on rattle-sha2 (SHA-256), rattle-mldsa and rattle-sha3
+(through rattle-http's shared crate), and on rattle-http's shared crate; their own NOTICE files
 list their sources and licences. It includes material from the following projects, under their
 own licences.
 
