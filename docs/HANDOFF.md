@@ -1,5 +1,8 @@
 # Handoff (workstream C)
 
+*The `sha256` branch and worktree of rattle-sha2 named below has since landed on its `main`
+(`917a2f2`), which `MODULE.bazel` pins; see [REPRODUCING.md](REPRODUCING.md).*
+
 **Last result (20 Dec 2026, 21:10 UTC).** rattle-jose `fa628ed` (sign_jws's read-back clause for F; josecli
 `b695545c04398e106c7ddc6abac056a30a5f4b52f603a799c60d4c5a474bcd93`; sign.py, jws.py seeds 1–2 and interop.py rerun, 0 failures). Before that: rattle-jose `ff76859` (driver unchanged since `3dd7bf5`), rattle-sha2 `sha256` `cd39a31` (code as at `bdeba18`),
 rattle-http/shared `fbe939b`; `tools/b build //cli:josecli` exits 0; josecli SHA-256
@@ -10,18 +13,18 @@ checks, seed 2 3,744); interop 75 signatures, 30 round trips, 520 checks. C-CR1�
 CR-7 (rattle-http `757b1c9`). C-R3 (the orchestrator's narrow re-review): "Conforms with changes"; its changes are made (docs/REVIEWS.md "C-R3").
 
 **State (20 Dec 2026).** Every C crate builds with its proofs and is linked by the proved driver
-`cli/josecli`; all tests pass (README "Claims"). The phase-1 exit criteria are recorded in
-README and docs/PROOFS.md; the conformance review is C-R2 (docs/REVIEWS.md).
+`cli/josecli`; all tests pass ([CLAIMS.md](CLAIMS.md)). The phase-1 exit criteria are recorded in
+docs/CLAIMS.md and docs/PROOFS.md; the conformance review is C-R2 (docs/REVIEWS.md).
 
 ## Reproduce the last result
 
 ```sh
-cd ~/code/rattle-jose
 sha256sum ../rattle/rattle/build/rattle        # f33002fb…47e0
-tools/b build //cli:josecli                     # slice-lock 8-15; the verdict
+tools/b build //cli:josecli                     # the verdict (or: bazel build //cli:josecli)
 for t in b64 pem json thumbprint rfc9964 sign protocol jws interop; do python3 -I tests/$t.py; done
 python3 -I tests/jws.py 2
-cd ../rattle-sha2-sha256 && tools/b build //... && for t in cavp acvp differential protocol; do python3 -I tests/$t.py bazel-bin/cli/sha2cli; done
+cd ../rattle-sha2 && tools/b build //... &&        # a checkout of rattle-sha2 (SHA-256 is on its main since 917a2f2)
+ for t in cavp acvp differential protocol; do python3 -I tests/$t.py bazel-bin/cli/sha2cli; done
 ```
 
 ## For F (rattle-cat): how to consume C

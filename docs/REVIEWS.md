@@ -1,11 +1,15 @@
 # Reviews
 
+The claims table that these records call the README's is now in [CLAIMS.md](CLAIMS.md). The
+`sha256` branch and worktree of rattle-sha2 that they name has since landed on its `main`
+(`917a2f2`). The reviewers' logs are not published; verdicts are quoted here.
+
 ## C-R1: Astra 6.3 (high), plan review of rattle-jose (workstream C)
 
 **What was reviewed.** `rattle-jose@7673a04`, `docs/PLAN.md` revision 1, against rattle-http at
 `6b82fbb`, the shared crate, rattle-sha2 and the RFCs. **The run:**
-`/home/ubuntu/code/rattle/logs/astra-jose-plan/` (`question.md`, `events.jsonl`, `verdict.md`),
-read-only `codex exec` per CONVENTIONS.md, launched 17:42 UTC. Astra made no changes; it
+read-only `codex exec` per CONVENTIONS.md, launched 17:42 UTC (its question, event log and
+verdict are not published). Astra made no changes; it
 recomputed the three RFC 9964 thumbprints independently (they match).
 
 **Verdict:** "Revise": the core design sound (original signing input, AKP, canonical base64,
@@ -37,8 +41,7 @@ exact log-append equations); findings 1–8 blocking. **Disposition:** PLAN.md r
 
 **What was reviewed.** A clean snapshot of `rattle-jose@6edd051` and rattle-sha2 branch `sha256`
 at `bdeba18`, against rattle-http's frozen documents. **The run:**
-`/home/ubuntu/code/rattle/logs/astra-jose-conformance/` (`question.md`, `events.jsonl`,
-`verdict.md`), read-only, launched 19:40 UTC. Astra ran the SHA-2 executable's tests itself
+read-only, launched 19:40 UTC (its question, event log and verdict are not published). Astra ran the SHA-2 executable's tests itself
 (CAVP 1,835, ACVP 4,777, differential 16,000, RFC 4231 14, Wycheproof 348, all pass), recomputed the
 RFC 9964 thumbprints and checked the RFC's ML-DSA-65 signing input with OpenSSL.
 
@@ -84,7 +87,7 @@ finding 3 and finding 10. C-R3, the narrow re-review on rattle-jose `cae79a7` an
 ## C-R3: Astra 6.3 (high), narrow re-review (run by the orchestrator)
 
 **What was reviewed.** rattle-jose `cae79a7` and rattle-sha2 `sha256` `cd39a31`, scoped to C-R2's
-blockers and fixes. **The run:** `/home/ubuntu/code/rattle/logs/astra-jose-conformance-r3/`.
+blockers and fixes (the run's log is not published).
 The orchestrator also rebuilt from clean clones: josecli at `cae79a7` is `abaf3354…` with every
 suite passing; sha2cli at `cd39a31` is `80a9a930…` with CAVP, ACVP, differential and protocol
 passing.
@@ -105,8 +108,8 @@ results stand. Both output bases are left for the orchestrator.
 
 ## Final programme review (CR-9): C's findings 3, 4, 11 and 14
 
-**What was reviewed.** The programme's final library review (Astra 6.3 high,
-`/home/ubuntu/code/rattle/logs/astra-final-libraries/verdict.md`); C's findings are 3, 4, 11 and
+**What was reviewed.** The programme's final library review (Astra 6.3 high; its verdict file is not
+published); C's findings are 3, 4, 11 and
 14, ruled on by the orchestrator as CR-9.
 
 | # | Finding | Disposition |

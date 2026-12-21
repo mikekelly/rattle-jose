@@ -1,5 +1,9 @@
 # rattle-jose plan (workstream C: JOSE and codecs)
 
+*A historical record. The claims table it places in the README is now in [CLAIMS.md](CLAIMS.md),
+and rattle-sha2's `sha256` branch and worktree, described here as unmerged and unpushed, has
+since landed on rattle-sha2's `main` (`917a2f2`).*
+
 Revision 2, 20 December 2026, 19:45 UTC (revision 1: 17:55 UTC, reviewed by Astra as C-R1,
 `docs/REVIEWS.md`). Author: the C lead. Time box: 21 Dec 00:30 UTC.
 
@@ -419,9 +423,8 @@ unfinished target **Open** with its first open goal and file.
 
 ## 10. Delegation
 
-Three Senior workers (Opus 5.5, high effort), each reporting to the lead, never to the main
-session. Briefs give the role (Implementing, Senior), the intent, the frozen invariants above,
-the stop line and the shared-host rules.
+Three Senior workers (Opus 5.5, high effort), each reporting to the lead. Briefs give the role (Implementing, Senior), the intent, the frozen invariants above,
+the stop line and the build rules.
 
 | Worker | Scope | Where | Stop line |
 |---|---|---|---|
@@ -437,7 +440,7 @@ Bazel server; final verdict builds happen with no worker editing.
 
 | Risk | Mitigation |
 |---|---|
-| One slice (8-15) shared by four builders and the A/F lead | small `.dev` targets per crate; verdict builds batched; waits are expected |
+| One build slot shared by four builders and the A/F lead | small `.dev` targets per crate; verdict builds batched; waits are expected |
 | JSON parser proof (nesting, UTF-8, escapes) is the largest | event-list model; twin structured like the code; KATs first; Open goals recorded precisely |
 | SHA-256 proof effort | reuse the SHA-512 proof structure (32-bit instances), one-shot only |
 | Kernel evaluation of full-size JWS or 2.6 KB SHA-256 exceeds the step limit | twin KATs on small stand-ins; full-size vectors are tests |

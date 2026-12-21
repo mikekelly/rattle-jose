@@ -1,13 +1,70 @@
 # rattle-jose
 
-Workstream C of the rattle-http programme, in [Rattle](https://github.com/anthropics/rattle):
-canonical base64url and base64, strict PEM, a bounded JSON subset, the members of a JSON object,
-the AKP JWK thumbprint (RFC 9964 §6), and JWS verification and signing in rattle-http's JOSE
-profile (PROFILE.md "JOSE profile"; INTERFACES.md "C's result"). SHA-256 comes from
-rattle-sha2's local `sha256` branch (worktree `../rattle-sha2-sha256`, not merged, not pushed).
+JOSE for ACME, with machine-checked proofs: JWS verification and signing with ML-DSA-65
+(RFC 7515 flattened JSON serialization, RFC 8555 §6.2, RFC 9964), computed over the original
+encoded bytes and refusing in ACME's fixed order; the AKP JWK thumbprint (RFC 7638, RFC 9964 §6)
+and key authorization (RFC 8555 §8.1); a bounded JSON subset (RFC 8259); canonical base64url and
+base64 (RFC 4648); and strict PEM (RFC 7468).
 
-Local, unpublished, not pushed. MIT ([LICENSE](LICENSE)); see [NOTICE](NOTICE). The plan is
-[docs/PLAN.md](docs/PLAN.md) (revision 2); reviews are in [docs/REVIEWS.md](docs/REVIEWS.md).
+It is written in [Rattle](https://github.com/anthropics/rattle), a Rust dialect whose programs
+carry machine-checked proofs, checked by its proof assistant AnTT. The specifications ("twins")
+were written from the RFCs and the code from the twins; no donor code is ported
+([docs/PORTING.md](docs/PORTING.md)). SHA-256 comes from
+[rattle-sha2](https://github.com/mikekelly/rattle-sha2). This is workstream C of the
+[rattle-http](https://github.com/mikekelly/rattle-http) programme, whose JOSE profile it
+implements.
+
+**Status.** Research code, not audited. Constant time and erasure of secrets are not claimed.
+Read [the claims](docs/CLAIMS.md) before relying on it.
+
+## At a glance
+
+Status words are those of the [claims table](docs/CLAIMS.md#the-claims-table).
+
+- **Proved, given H-WRAP-VERIFY** (and H-MLDSA-VERIFY for the meaning of `ok`): `verify_jws`,
+  two-sided, for calls that return. A refusal before the signature is exactly the twin's first
+  failing row with the log unchanged; otherwise the log gains exactly one verification entry
+  over the body's own signing input and signature, under the key the header selects.
+- **Proved, given H-WRAP-SIGN**: `sign_jws`, for calls that return; that its output is an
+  ML-DSA-65 signature is H-MLDSA-SIGN. **Proved**: the body it writes reads back through the
+  verifier's `check` as the same header, payload, signing input and signature.
+- **Proved**: the codecs compute their twins, with exactness theorems for base64
+  (`decode s ≡ Some x ↔ encode x ≡ s`) and PEM; `parse` computes the bounded JSON twin, with a
+  `write_text` round trip; `thumbprint` and `key_authorization` compute theirs (SHA-256 by
+  rattle-sha2's proved contract); twin lemmas on refusals and the nonce; known answers by `refl`.
+- **Proved** (the driver's verdict): the test driver, linked with every crate, is a whole program
+  whose MIR has no undefined behaviour for any input, and whose executable refines that MIR by
+  Rattle's backend theorem, up to the aborts for lack of a resource that the theorem allows.
+- **Reviewed**: that the JWS twin says what the profile and RFC 7515/8555/9964 say, within the
+  profile's closed member sets ([docs/SPEC-REVIEW.md](docs/SPEC-REVIEW.md)).
+- **Tested only**: the RFC 9964 Appendix A.1 vectors; a conformance corpus of 905 cases per seed;
+  OpenSSL 3.5.5 ML-DSA-65 interop over the exact signing input, in both directions; differential
+  tests of the codecs and JSON against Python.
+- **Deviations**: ML-DSA-65 only (D-A3); closed JOSE member sets where the RFCs require ignoring
+  unknown members (D-J1); strict-LF PEM (D-P1); no JSON numbers
+  ([all of them](docs/CLAIMS.md#deviations-and-profile-restrictions)).
+
+Every planted bug, with what caught it, is in [docs/PROOFS.md](docs/PROOFS.md).
+
+## Quick start
+
+You need Bazel (the version in `.bazelversion`), x86-64 Linux, Python 3, OpenSSL 3.5 for the
+tests, and a sibling checkout of [Rattle](https://github.com/anthropics/rattle) at commit
+`3237c1496bb7566637d2bacf51c67d8c984d4e56` with its compiler built, so that `../rattle/rattle`
+resolves from this repository. Bazel fetches every other dependency from its pinned GitHub commit.
+
+```sh
+sha256sum ../rattle/rattle/build/rattle      # f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0
+bazel build //cli:josecli                     # the verdict: the proofs of every crate
+for t in b64 pem json thumbprint rfc9964 sign protocol jws interop; do python3 -I tests/$t.py; done
+python3 -I tests/jws.py 2                     # the second seed
+```
+
+The build exits 0 once every proof is checked. Each test exits 0 and ends by reporting no
+failure (`0 failure(s)`, `0 failures` or `PASS`). The recorded counts, the dependency pins and
+the optional `tools/b` helper are in [docs/REPRODUCING.md](docs/REPRODUCING.md).
+
+## Using it
 
 ```rust
 // jose_jws: the server's verification (INTERFACES.md "C's result")
@@ -24,6 +81,11 @@ jose_b64::{encode_url, decode_url, encode_std, decode_std}; jose_pem::{encode_ce
 jose_json::{parse, write_text, utf8_ok}; jose_obj::{object, lookup, lookup_text}
 ```
 
+`CryptoLog`, the role-typed keys and the signing and verification wrappers come from rattle-http's
+shared crate. How a server consumes `verify_jws` and `protected_nonce`, and what it must supply,
+is in [docs/HANDOFF.md](docs/HANDOFF.md#for-f-rattle-cat-how-to-consume-c). `cli/josecli` is the
+test driver: one request per line on standard input, one answer per line.
+
 ## Layout
 
 | Path | Crate | What |
@@ -38,80 +100,41 @@ jose_json::{parse, write_text, utf8_ok}; jose_obj::{object, lookup, lookup_text}
 | `cli/` | `josecli` | the proved driver: one module per area |
 | `tests/` | | Python tests of the driver; `mutations_*.py` hold the planted bugs as exact patches |
 | `testdata/` | | RFC 9964 Appendix A.1 extracts (`SOURCES.md`) |
-| `docs/` | | PLAN, SPEC-REVIEW, PORTING, PROOFS (every planted bug), REVIEWS, HANDOFF |
+| `docs/` | | the documents below |
 
-## Reproducing
+## Documentation
 
-**Checkouts.** Only a sibling checkout of [Rattle](https://github.com/anthropics/rattle) at
-`3237c1496bb7566637d2bacf51c67d8c984d4e56` is needed next to this repository (`../rattle/rattle`);
-every other dependency, rattle-sha2 and the rattle-http shared crate included, is fetched by Bazel
-from its pinned GitHub commit. `tools/b` is the programme's build-host wrapper (it takes
-rattle-http's `tools/slice-lock`); elsewhere run `bazel build //cli:josecli` directly. Paths under
-`/home/ubuntu/code` in these documents refer to that build host and are not published.
+| Document | What it holds |
+|---|---|
+| [docs/CLAIMS.md](docs/CLAIMS.md) | the full claims table, [deviations](docs/CLAIMS.md#deviations-and-profile-restrictions) and [what is not claimed](docs/CLAIMS.md#what-is-not-claimed) |
+| [docs/PROOFS.md](docs/PROOFS.md) | each crate's theorems, how the proofs go, and every planted bug with what caught it ([re-measurement](docs/PROOFS.md#re-measurement-in-a-disposable-copy-final-review-finding-3)) |
+| [docs/REPRODUCING.md](docs/REPRODUCING.md) | checkouts, pins, commands, expected results |
+| [docs/SPEC-REVIEW.md](docs/SPEC-REVIEW.md) | the twins against the RFCs and the profile, clause by clause |
+| [docs/PORTING.md](docs/PORTING.md), [SOURCES.md](SOURCES.md) | where the code came from |
+| [docs/REVIEWS.md](docs/REVIEWS.md) | the independent reviews (Astra 6.3), their verdicts and dispositions |
+| [docs/HANDOFF.md](docs/HANDOFF.md) | the last recorded result, how rattle-cat consumes this library, open obligations |
+| [docs/PLAN.md](docs/PLAN.md) | the plan (revision 2) |
+| [testdata/SOURCES.md](testdata/SOURCES.md) | the RFC 9964 test data and their licence |
 
-```sh
-sha256sum ../rattle/rattle/build/rattle      # f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0
-tools/b build //cli:josecli                   # the verdict: slice-lock 8-15, proofs of every crate
-for t in b64 pem json thumbprint rfc9964 sign protocol jws interop; do python3 -I tests/$t.py; done
-python3 -I tests/jws.py 2                     # the second seed
-```
+PROFILE.md, ACME.md, INTERFACES.md, THEOREM.md and CONVENTIONS.md, cited throughout, are
+[rattle-http's documents](https://github.com/mikekelly/rattle-http/tree/main/docs).
 
-`user.bazelrc` (untracked) holds CONVENTIONS.md's two lines. Dependencies: rattle-http/shared
-(local, `fbe939b`), rattle-sha2 `sha256` worktree (local, `bdeba18`), rattle-mldsa `f36032f`,
-rattle-sha3 `74185fa` (pinned).
+## Related projects
 
-## Claims
+- [rattle-crypto](https://github.com/mikekelly/rattle-crypto): the index of the Rattle
+  cryptography repositories.
+- [rattle-http](https://github.com/mikekelly/rattle-http): the programme's hub, with the profile,
+  the interfaces, the theorem and the shared crate that this library builds on.
+- [rattle-sha2](https://github.com/mikekelly/rattle-sha2) (SHA-256),
+  [rattle-mldsa](https://github.com/mikekelly/rattle-mldsa) (ML-DSA-65) and
+  [rattle-sha3](https://github.com/mikekelly/rattle-sha3): dependencies.
+- [rattle-cat](https://github.com/mikekelly/rattle-cat): the ACME server and client that consume
+  this library; [rattle-pki](https://github.com/mikekelly/rattle-pki),
+  [rattle-tls](https://github.com/mikekelly/rattle-tls) and
+  [rattle-http1](https://github.com/mikekelly/rattle-http1) are the programme's other libraries.
 
-Statuses as in rattle-http CONVENTIONS.md. "Proved" means AnTT checks it in a crate that the
-proved driver `cli/josecli` links. The JWS row says how O1, O2 and O3 are discharged.
+## License
 
-| Claim | Status | Where |
-|---|---|---|
-| **`verify_jws`**: two-sided, for calls that return. With V = `jws.verdict body expected_url accounts expects`: a refusal before the signature is exactly V's first failing row (ACME.md rows 4, 6, 7, 8, 9, 10) with the log unchanged; `LogFull` if and only if V passed and the log was full (`full` and `capacity` clauses), log unchanged; otherwise (the log below `LOG_LIMIT`) it gains exactly one entry `(Verify, Jws, k, signing_input body, sig body, ok)` at index `length log.old.entries`, where k is the key V selected (the `jwk`'s, or `accounts kid`), and the result is `Ok j` when ok is true — with `decode body ≡ Some (j.header, j.payload)`, `j.header.url ≡ expected_url`, `j.entry` that index — and `BadSignature` when false. **O1: Proved** (the I1 wrapper builds M from the two received strings; the key is the header's). **O2 above the wrapper: Proved.** O2 inside: H-WRAP-VERIFY. O3: H-MLDSA-VERIFY. | Proved, given H-WRAP-VERIFY (and H-MLDSA-VERIFY for the meaning of `ok`) | `jws/src/lib.rt`, `jws/proofs/Lib.antt` |
-| `check` computes the twin's R4–R8; `protected_nonce` the twin's nonce reading from the same R4 step | Proved | `jws/src/lib.rt` |
-| Twin lemmas — nonce (C-R1 finding 3): `check b ≡ Ok c → protected_nonce b ≡ Nonce c.0.0`; `check b ≡ Err Unreadable ↔ protected_nonce b ≡ Unparseable` | Proved | `jws/lemmas/Nonce.antt` |
-| Twin lemmas — success refinement of `JwsVerified` (C-R2 finding 5): an accepted verdict gives `check b ≡ Ok c` and `resolve … ≡ Ok k` (`verdict-parts`), `decode b ≡ Some (c.0, c.1)` and `Accepts b` (`check-accepts`), the received `alg` is the string ML-DSA-65 (`check-alg`), the key is the header's selection (`resolve-key`), the url is the expected one (`resolve-url`, `verdict-url`) | Proved | `jws/lemmas/Accepts.antt`, `Facts.antt`, `Refusals.antt` |
-| Twin lemmas — the exit refusals in general: a header with both `jwk` and `kid` is never accepted (`jwk-and-kid`); a header member other than `alg`, `nonce`, `url`, `jwk`, `kid` (e.g. `b64`, `crit`) is never accepted (`extra-member`); for a body whose protected header is read (R4) and whose `alg` passes R6, a `jwk` that is an object of strings with `priv` or another extra member gives `BadPublicKey` (`jwk-priv`, `jwk-extra`; R6 wins when both defects are present); no distinctness hypothesis | Proved | `jws/lemmas/Refusals.antt` |
-| JWS twin known answers (47, by `refl`) on the decision after decoding, including a positive AKP key and signature from RFC 9964's figures | Proved | `jws/lemmas/Kats.antt` |
-| JWS twin known answers on whole bodies (17, by `refl`): `check`, `decode`, `signing_input`, `sig` and `protected_nonce` of a real driver-signed POST-as-GET body (parts taken apart by Python), and the R4/R6/R8 answers and nonce classification (`Unparseable`, `Missing`, `NotText`, `Nonce`) of short bodies | Proved | `jws/lemmas/DirectKats.antt` |
-| The JWS twin says what PROFILE "JOSE profile", ACME.md rows 4–11 and RFC 7515/8555/9964 say, within the profile's closed member sets | Reviewed (the lead, `e78a4cd`; Astra's conformance review C-R2 at `6edd051`, docs/REVIEWS.md) | `docs/SPEC-REVIEW.md` "JWS" |
-| `object`, `lookup`, `lookup_text` compute the members twin; 13 KATs | Proved | `obj/` |
-| `parse` computes the bounded JSON twin (RFC 8259 subset: no numbers, depth ≤ 4, ≤ 16 members/items, ≤ 64 values, strings ≤ 16,384 bytes, UTF-8 per RFC 3629, surrogate pairs, duplicates refused after unescaping); `write_text` and `utf8_ok` compute theirs; round trip `parse (write_text s) ≡ Some [Text s]` for well-formed UTF-8 within the limit; 69 KATs | Proved | `json/` |
-| `encode_url`, `decode_url`, `encode_std`, `decode_std` compute the RFC 4648 twin; exactness `decode s ≡ Some x ↔ encode x ≡ s` (both forms, bytes `x`); lengths; alphabet; 82 KATs | Proved | `b64/` |
-| `encode_cert`, `decode_chain` compute the strict PEM twin; exactness `decode_chain t ≡ Some ds ↔ ds non-empty, each d non-empty, concat (map encode_cert ds) ≡ t`, for lists of byte strings `ds` (and a successful decoding gives byte strings, `decode_chain-bytes`); 28 KATs | Proved | `pem/` |
-| `thumbprint` = SHA-256 of `{"alg":"ML-DSA-65","kty":"AKP","pub":"…"}`; `thumbprint_b64`, `key_authorization` compute the twin; 4 KATs | Proved (SHA-256 by rattle-sha2's proved contract) | `thumb/` |
-| `sha256` computes the FIPS 180-4 / HACL* twin for every input up to 2^61 − 1 bytes; schedule = FIPS 180-4 §6.2.2; 9 KATs | Proved (rattle-sha2 `sha256` branch, its own claims table) | `../rattle-sha2-sha256` |
-| `sign_jws`, for calls that return: refused ↔ not admissible (log unchanged); `LogFull` ↔ admissible and full (unchanged); a signing error appends the wrapper's failed entry; `Ok b` appends `(Sign, Jws, k, P ‖ "." ‖ Q, s, true)` and `b ≡ serialize P Q (encode_url s)`, with `length s ≡ 3309`, `small s ≡ true`, `Jws.signing_input b ≡ P ‖ "." ‖ Q` and `Jws.sig b ≡ s` (`fa628ed`); 11 KATs. **O1: Proved** (P, Q built from the inputs; the account key by type). **O2 above the wrapper: Proved** (the body carries the signature the entry records). Inside: H-WRAP-SIGN. That `s` is an ML-DSA-65 signature: H-MLDSA-SIGN. | Proved, given H-WRAP-SIGN | `sign/` |
-| Round trip (the executable check, tests/interop.py (c), compares only the header values and payload that `jwsverify` returns for 30 real `jwssign` bodies, not the full `Checked` value): for admissible inputs (byte strings; nonce, url, kid well-formed UTF-8 ≤ 256 bytes; payload ≤ 12,288; header ≤ 4,096), a 1,952-byte key and any 3,309-byte `s`, `jws.check (serialize P Q (encode_url s)) ≡ Ok ((nonce, url, key), payload, P, Q, s)` for both key forms, hence `decode`, `signing_input` (= `sign_jws`'s Sign entry message) and `sig` of the client's body; also tested (tests/sign.py, interop.py) | Proved | `sign/lemmas/RoundTrip.antt` (`check-jwk`, `check-kid`, `read-back-*`) |
-| The driver, linked with every crate, is a whole program whose MIR has no undefined behaviour for any input, and whose executable refines that MIR by Rattle's backend theorem, up to the aborts for lack of a resource that the theorem allows (a stack overflow at any call, a killed process); what it prints has no contract | Proved (the driver's verdict) | `cli/` |
-| RFC 9964 A.1: the three `kid`s recomputed with hashlib from the exact bytes; the driver's ML-DSA-65 thumbprint equals its `kid`; the published ML-DSA-65 JWS verifies through the I1 wrapper on its exact components and is refused by `verify_jws` (no `nonce`/`url`) | Tested only | `tests/thumbprint.py`, `tests/rfc9964.py` |
-| Conformance corpus: every refusal row and every adjacent pair, both sides of every bound, duplicates (literal and after unescaping), `jwk`+`kid`, `priv`/`b64`/`crit`, wrong `url`, non-canonical base64url, POST-as-GET versus `{}`, escaped characters, the re-serialization check, capacity | Tested only (905 cases per seed; 3,764 and 3,744 checks) | `tests/jws.py` |
-| OpenSSL 3.5.5 ML-DSA-65 interop over the exact signing input, both directions | Tested only (75 signatures, 30 sign→verify round trips, 520 checks) | `tests/interop.py` |
-| Codec and JSON differential tests against Python | Tested only | `tests/b64.py`, `pem.py`, `json.py`, `sign.py` |
-
-Every planted bug, with what caught it, is in [docs/PROOFS.md](docs/PROOFS.md).
-
-## Deviations and profile restrictions
-
-- **D-P1** (PROFILE): PEM is received only in the strict LF form.
-- **D-J1** (PROFILE, frozen by CR-7): closed JOSE member sets. The envelope, the protected header
-  and the AKP `jwk` refuse any other member, where RFC 7515 §4 (unrecognised non-critical header
-  parameters), §7.2.1–7.2.2 (other serialization members) and RFC 7517 §4 (unrecognised JWK
-  members) require a recipient to ignore them.
-- **The JSON subset** refuses numbers and anything beyond the limits; a body that it refuses is
-  `Unreadable` (no nonce identified).
-- **D-A3**: ML-DSA-65 only; no ES256.
-
-## What is not claimed
-
-- **ML-DSA itself**: H-MLDSA-* (rattle-mldsa's README); the wrappers are `#[partial]`, so
-  `verify_jws` and `sign_jws` are claimed for calls that return.
-- **The bridge**: that a recorded `ok` is the primitive's answer is H-WRAP-VERIFY / H-WRAP-SIGN
-  (THEOREM.md), reviewed and tested, not proved.
-- **F's side of I-7**: that the log is the operation's own, that `KeyLookup` reflects the current
-  accounts and route, that `expected_url` is the dispatched resource's advertised URL, and that F
-  invalidates `protected_nonce`'s nonce (PLAN §5′, `docs/HANDOFF.md`).
-- **Key provenance**: a 1,952-byte `pub` is a valid ML-DSA-65 encoding; nothing here says who holds
-  its seed.
-- **Constant time, erasure of secrets, general JOSE or JSON conformance** beyond the profile.
-- **Streaming SHA-256, HMAC-SHA-256, SHA-224**: not ported.
+MIT ([LICENSE](LICENSE)). [NOTICE](NOTICE) lists the material taken from Rattle (Apache 2.0,
+under `third_party/rattle/`) and the RFC 9964 code components (Revised BSD,
+[testdata/rfc9964/LICENSE.md](testdata/rfc9964/LICENSE.md)).
