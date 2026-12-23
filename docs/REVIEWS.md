@@ -131,3 +131,10 @@ published); C's findings are 3, 4, 11 and
 No code in either build closure changed in this round: josecli stays `b695545c…` (`fa628ed`) and
 sha2cli `80a9a930…` (`cd39a31`).
 
+## CR-13 acknowledgement, 23 December 2026
+
+The [updated evidence ledger](https://github.com/mikekelly/rattle-http/blob/935ce40cd5472c8e1a3879c0a9a06ccf738dc525/docs/THEOREM.md)
+distinguishes CAT's root overrides from the standalone JOSE build. CAT `7a95078`
+uses ML-DSA `eac8947` with total Verify against its bounded twin. The I1 bridge
+still rests on review, and the `verify_jws` and `sign_jws` contracts still concern
+calls that return. The JOSE pins and implementation are unchanged.
