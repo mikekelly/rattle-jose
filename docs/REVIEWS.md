@@ -4,6 +4,15 @@ The claims table that these records call the README's is now in [CLAIMS.md](CLAI
 `sha256` branch and worktree of rattle-sha2 that they name has since landed on its `main`
 (`917a2f2`). The reviewers' logs are not published; verdicts are quoted here.
 
+## CR-12 acknowledgement, 23 December 2026
+
+[CR-12](https://github.com/mikekelly/rattle-http/blob/6b7bcae4c8873e528cd5d47a7abdfc00258e6f09/docs/WORKSTREAMS.md)
+updates the evidence for H-SHA256. At the `917a2f2` pin, `sha2::sha256` is total and
+computes its twin on inputs of at most 2^61 − 1 bytes. The twin's agreement with FIPS 180-4
+is reviewed. [`thumbprint`](../thumb/src/lib.rt) already calls that one-shot function on
+the canonical input for the ML-DSA-65 public key and discharges the length precondition.
+The [thumbprint claim](CLAIMS.md) and implementation are unchanged.
+
 ## C-R1: Astra 6.3 (high), plan review of rattle-jose (workstream C)
 
 **What was reviewed.** `rattle-jose@7673a04`, `docs/PLAN.md` revision 1, against rattle-http at
